@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { readLook, writeLook } from './address';
 import type { Offer, SceneState, ViewAngle } from '@/shared/scene';
 
 export type Place =
@@ -66,22 +67,22 @@ function readMode(): Mode {
   return new URLSearchParams(location.search).get('mode') === 'design' ? 'design' : 'review';
 }
 
+const look = readLook(location.search);
+
 export const useExplore = create<ExploreState>(() => ({
   mode: readMode(),
   place: { kind: 'application' },
   selected: null,
   isPeeking: false,
   file: null,
-  tab: 'summary',
+  tab: look.lens === 'rules' ? 'problems' : 'summary',
   moduleTab: 'files',
   fileTab: 'diff',
   openFolders: new Set(),
   query: '',
-  lens: 'diff',
+  ...look,
   onlyChanged: false,
-  allLinks: false,
-  isFlat: false,
-  angle: 'normal',
+  angle: look.isFlat ? 'flat' : 'normal',
   ...readGaps(),
   time: 1,
   isPlaying: false,
@@ -91,6 +92,17 @@ export const useExplore = create<ExploreState>(() => ({
 }));
 
 const { setState: set, getState: get } = useExplore;
+
+/** Also after the Back button: the look belongs to the person, not to a step of the history. */
+export function keepLook(): void {
+  const next = writeLook(location.search, get());
+  if (next === location.search) return;
+  history.replaceState(null, '', `${location.pathname}${next}${location.hash}`);
+}
+useExplore.subscribe((state, before) => {
+  const { isFlat, allLinks, lens } = before;
+  if (state.isFlat !== isFlat || state.allLinks !== allLinks || state.lens !== lens) keepLook();
+});
 
 /** Levels are kept in the hash, so the Back button of the browser works. */
 const toHash = (place: Place): string =>

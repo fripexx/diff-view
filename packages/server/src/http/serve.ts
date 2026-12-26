@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import { serve, type ServerType } from '@hono/node-server';
+import { announce } from '../screen/remote.js';
 import { createApp, type AppOptions } from './app.js';
 
 const DEFAULT_PORT = 4400;
@@ -36,12 +37,14 @@ export async function startServer(
     server = await listen(0);
   }
   port = (server.address() as AddressInfo).port;
+  const forget = announce(options.path, port, options.cacheFolder);
   return {
     port,
     url: `http://127.0.0.1:${port}/`,
     close: () => new Promise((done) => {
+        forget();
         server.close(() => done());
-        // Pages keep a connection for news about the draft.
+        // Pages keep a connection for news.
         if ('closeAllConnections' in server) server.closeAllConnections();
       }),
   };

@@ -135,10 +135,12 @@ describe('draft', () => {
   });
 
   it('tells about changes made by others', async () => {
-    const response = await start().request('/api/draft/events', { headers: { host: HOST } });
+    const other = start();
+    const response = await other.request('/api/events', { headers: { host: HOST } });
     const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
     expect((await reader.read()).value).toContain('event: alive');
-    await get('/api/draft');
+    // The page asks for the draft after it has connected.
+    await get('/api/draft', other);
     const { revision } = await apply(...WISHLIST);
     let text = '';
     while (!text.includes(`data: ${revision}`)) text += (await reader.read()).value;

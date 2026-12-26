@@ -18,6 +18,14 @@ export const savePlan = (): Promise<PlanData> => send('plans', {});
 export const fetchComparison = (review: string, number: number): Promise<PlanComparison> =>
   request(`reviews/${review}/plan`, { number: String(number) });
 
-/** `listener` gets the revision after every change, whoever has made it. */
-export const listenToDraft = (listener: (revision: number) => void): (() => void) =>
-  listen('draft/events', 'draft', (data) => listener(Number(data)));
+/**
+ * `onChange` gets the revision after every change, whoever has made it. `onConnect` is called when
+ * the connection is there again: changes made meanwhile were not told.
+ */
+export function listenToDraft(
+  onChange: (revision: number) => void,
+  onConnect: () => void,
+): () => void {
+  const stops = [listen('draft', (data) => onChange(Number(data))), listen('open', onConnect)];
+  return () => stops.forEach((stop) => stop());
+}

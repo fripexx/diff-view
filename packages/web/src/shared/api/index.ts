@@ -25,9 +25,25 @@ export const send = <T>(path: string, body: unknown): Promise<T> =>
     body: JSON.stringify(body),
   });
 
-/** Calls `listener` with every event of a kind. The browser connects again by itself. */
-export function listen(path: string, event: string, listener: (data: string) => void): () => void {
-  const source = new EventSource(`/api/${path}`);
-  source.addEventListener(event, (message) => listener(String(message.data)));
-  return () => source.close();
+let source: EventSource | null = null;
+let listeners = 0;
+
+/**
+ * Calls `listener` with every event of a kind. All listeners share one connection, and the browser
+ * restores it by itself; `open` comes every time that happens.
+ */
+export function listen(event: string, listener: (data: string) => void): () => void {
+  source ??= new EventSource('/api/events');
+  const shared = source;
+  listeners += 1;
+  const onEvent = (message: Event): void =>
+    listener(message instanceof MessageEvent ? String(message.data) : '');
+  shared.addEventListener(event, onEvent);
+  return () => {
+    shared.removeEventListener(event, onEvent);
+    listeners -= 1;
+    if (listeners > 0) return;
+    shared.close();
+    source = null;
+  };
 }

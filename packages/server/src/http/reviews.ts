@@ -51,6 +51,9 @@ export function createReviews(
     /** Null for a pair that was never opened. */
     opened: (id: string): OpenedReview | null => entries.get(id)?.opened ?? null,
 
+    /** Every version that is in memory. */
+    all: (): OpenedReview[] => [...entries.values()].map((entry) => entry.opened),
+
     /** `HEAD` when no branch is checked out. */
     currentBranch: repository.currentBranch,
 

@@ -13,6 +13,8 @@ import { openBrowser, startServer } from './http/serve.js';
 import { formatComparison, formatPlans } from './plan-summary.js';
 import { findPlan, openProject } from './project.js';
 import { formatReview } from './review-summary.js';
+import { showOnScreen } from './screen/remote.js';
+import { screenViewSchema } from './screen/view.js';
 import { formatSummary } from './summary.js';
 
 const USAGE = `Використання:
@@ -20,6 +22,7 @@ const USAGE = `Використання:
   archview check <шлях> [--config <файл>] [--out <файл>]
   archview diff <шлях> [--base <гілка>] [--head <гілка>] [--config <файл>] [--out <файл>]
   archview open <шлях> [--base <гілка>] [--head <гілка>] [--config <файл>] [--mode <режим>] [--port <номер>] [--no-open]
+  archview show <шлях> [--view 2d|3d] [--mode <режим>] [--links all|usual] [--highlight changes|violations] [--module <модуль>] [--file <файл>] [--port <номер>] [--no-open]
   archview plan <шлях> [--plan <номер>] [--out <файл>]
   archview compare <шлях> [--plan <номер>] [--base <гілка>] [--head <гілка>] [--out <файл>]
   archview claude <шлях> [--base <гілка>]
@@ -30,6 +33,7 @@ const USAGE = `Використання:
   check   правила архітектури; код виходу 1, якщо є помилки
   diff    що змінилося в head відносно спільного предка з base
   open    екран у браузері, доступний лише з цього компʼютера; зупинити: Ctrl+C
+  show    змінити вигляд уже відкритого екрана; чернетку й файли не змінює
   plan    збережені плани архітектури; з --plan показує один, з --out записує його у файл
   compare чи робить гілка те, що в плані, типово в останньому; код виходу 1, якщо ні
   claude  надрукувати налаштування для Claude Code; нічого не встановлює
@@ -44,6 +48,11 @@ const USAGE = `Використання:
   --port <номер>    порт екрана, типово 4400 або вільний
   --no-open         не відкривати браузер, лише показати адресу
   --mode <режим>    що відкрити першим: review або design
+  --view <вигляд>   2d або 3d
+  --links <які>     all: усі звʼязки; usual: лише важливі
+  --highlight <що>  changes або violations
+  --module <модуль> вибрати модуль, наприклад features/share; порожнє значення знімає вибір
+  --file <файл>     відкрити файл, шлях від кореня проєкту
   --plan <номер>    номер збереженого плану або шлях до spec.yaml
   --help            ця довідка`;
 
@@ -53,6 +62,7 @@ const COMMANDS: Record<string, readonly string[]> = {
   check: ['config', 'out'],
   diff: ['base', 'head', 'config', 'out'],
   open: ['base', 'head', 'config', 'port', 'no-open', 'mode'],
+  show: ['view', 'mode', 'links', 'highlight', 'module', 'file', 'port', 'no-open'],
   plan: ['base', 'config', 'plan', 'out'],
   claude: ['base'],
   mcp: ['base', 'config'],
@@ -75,6 +85,11 @@ function readArguments(args: string[]) {
         port: { type: 'string' },
         mode: { type: 'string' },
         plan: { type: 'string' },
+        view: { type: 'string' },
+        links: { type: 'string' },
+        highlight: { type: 'string' },
+        module: { type: 'string' },
+        file: { type: 'string' },
         'no-open': { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
@@ -116,13 +131,39 @@ async function run(args: string[]): Promise<void> {
     throw new UsageError(`Файл не знайдено: ${resolve(values.config)}`);
   }
 
+  if (values.port !== undefined && !/^\d{1,5}$/.test(values.port)) {
+    throw new UsageError(`Порт має бути числом: ${values.port}`);
+  }
+
+  if (command === 'show') {
+    const { view, mode, links, highlight, module, file, port } = values;
+    const wanted = screenViewSchema.safeParse({
+      ...{ view, mode, links, highlight, module: module === '' ? null : module },
+      file: file?.replaceAll('\\', '/'),
+    });
+    if (!wanted.success) {
+      const [issue] = wanted.error.issues;
+      const [option] = issue?.path ?? [];
+      throw new UsageError(
+        option === undefined ? 'Не сказано, що показати' : `Неправильне значення --${String(option)}`,
+      );
+    }
+    const { screens, address } = await showOnScreen(
+      { path, ...(port === undefined ? {} : { port: Number(port) }) },
+      wanted.data,
+    );
+    if (screens > 0) console.log(`Показано на відкритих екранах: ${screens}`);
+    else {
+      console.log(`Відкритих екранів немає. Адреса: ${address}`);
+      if (!values['no-open']) openBrowser(address);
+    }
+    return;
+  }
+
   if (command === 'open') {
     const { base = 'main', head = 'HEAD', config, port, mode = 'review' } = values;
     if (mode !== 'review' && mode !== 'design') {
       throw new UsageError(`Режим має бути review або design: ${mode}`);
-    }
-    if (port !== undefined && !/^\d{1,5}$/.test(port)) {
-      throw new UsageError(`Порт має бути числом: ${port}`);
     }
     const server = await startServer(
       { path, base, head, ...(config === undefined ? {} : { config }) },

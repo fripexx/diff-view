@@ -3,6 +3,8 @@ import { operationSchema } from '@archview/core';
 import { McpServer } from '@modelcontextprotocol/server';
 import { stringify } from 'yaml';
 import { z } from 'zod';
+import { showOnScreen } from '../screen/remote.js';
+import { screenViewSchema } from '../screen/view.js';
 import { openProject, type ProjectOptions } from '../project.js';
 import {
   tellArchitecture,
@@ -16,7 +18,8 @@ import {
 
 const INSTRUCTIONS = `Diff View knows the architecture of this project: layers, modules, links between them and the rules they follow. Modules are named "layer/module", for example "features/share".
 Before changing the structure of the code call get_architecture, and get_module for the modules you touch. When there is a plan, read it with get_plan and build exactly what it says. After the work call check with the number of the plan.
-A draft is a design that the person sees live on the screen. Change it only when they ask for a design; it never changes code. Only the person saves a draft as a plan.`;
+A draft is a design that the person sees live on the screen. Change it only when they ask for a design; it never changes code. Only the person saves a draft as a plan.
+When the person asks to show something on the screen, use show_on_screen.`;
 
 const EXPLAIN = `Поясни людині, що змінює ця гілка, простими словами українською.
 
@@ -53,7 +56,7 @@ export function createMcpServer(options: ProjectOptions): McpServer {
     <T>(action: (input: T) => unknown) =>
     async (input: T) => {
       try {
-        return answer(action(input));
+        return answer(await action(input));
       } catch (error) {
         return { ...answer((error as Error).message), isError: true };
       }
@@ -230,6 +233,24 @@ export function createMcpServer(options: ProjectOptions): McpServer {
       if (plan === undefined) return checked;
       const design = project.design();
       return { ...checked, plan: tellComparison(design.compare(design.readPlan(plan).plan, state)) };
+    }),
+  );
+
+  server.registerTool(
+    'show_on_screen',
+    {
+      title: 'Show on the screen',
+      description:
+        'Changes how the open Diff View screen looks: 2D or 3D, review or design, links, highlight, selected module, open file. Give only what should change. Never touches the draft or files. When no screen is open, gives an address for the person to open.',
+      inputSchema: screenViewSchema,
+      annotations: {
+        ...{ readOnlyHint: false, destructiveHint: false },
+        ...{ idempotentHint: true, openWorldHint: false },
+      },
+    },
+    guarded(async (view) => {
+      const { screens, address } = await showOnScreen(options, view);
+      return screens > 0 ? { shown_on_screens: screens } : { shown_on_screens: 0, open: address };
     }),
   );
 

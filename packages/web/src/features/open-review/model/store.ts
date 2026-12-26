@@ -47,7 +47,11 @@ async function load(base: string, head: string): Promise<void> {
 
 /** Compares other branches. The address keeps them, so a page can be reloaded. */
 export function openReview(base: string, head: string): Promise<void> {
-  history.pushState(null, '', `?${new URLSearchParams({ base, head })}`);
+  const params = new URLSearchParams(location.search);
+  params.delete('mode');
+  params.set('base', base);
+  params.set('head', head);
+  history.pushState(null, '', `?${params}`);
   return load(base, head);
 }
 

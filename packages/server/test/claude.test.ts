@@ -120,9 +120,10 @@ describe('tools', () => {
     expect(tools.map((tool) => tool.name)).toEqual([
       ...['get_architecture', 'get_module', 'get_changes', 'get_file_changes'],
       ...['get_draft', 'change_draft', 'get_plan', 'check'],
+      'show_on_screen',
     ]);
     const changing = tools.filter((tool) => tool.annotations?.readOnlyHint !== true);
-    expect(changing.map((tool) => tool.name)).toEqual(['change_draft']);
+    expect(changing.map((tool) => tool.name)).toEqual(['change_draft', 'show_on_screen']);
     expect(client.getInstructions()?.length).toBeLessThan(4096);
   });
 
@@ -192,6 +193,12 @@ describe('tools', () => {
     expect(await call('change_draft', {})).toMatchObject({ isError: true });
     const wrong = { steps: [{ type: 'add-module', module: 'nowhere/x' }] };
     expect((await call('change_draft', wrong)).text).toContain('Немає шару nowhere');
+  });
+
+  it('say how to open a screen that is not running', async () => {
+    expect(await call('show_on_screen', { view: '2d' })).toMatchObject({
+      ...{ isError: true, text: expect.stringContaining('archview open') },
+    });
   });
 
   it('lead from a plan to finished work', async () => {

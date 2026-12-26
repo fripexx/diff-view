@@ -6,11 +6,13 @@ import { CUSTOM_PRESET, parsePlan, presets, REVIEW_VERSION } from '@archview/ana
 import { operationSchema } from '@archview/core';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { streamSSE } from 'hono/streaming';
+import { streamSSE, type SSEStreamingApi } from 'hono/streaming';
 import { z } from 'zod';
 import { designRules, factsOf, type Design, type DesignView } from '../design/design.js';
 import { openProject } from '../project.js';
-import type { DraftAction, DraftData, PlanData, PlanList, ProjectInfo } from './contract.js';
+import { projectKey } from '../screen/remote.js';
+import { findUnknown, screenViewSchema, type KnownGraph } from '../screen/view.js';
+import type { DraftAction, DraftData, PlanData, PlanList, ProjectInfo, ScreenAnswer } from './contract.js';
 import { guard } from './guard.js';
 
 /** The built screen, packages/web/dist. */
@@ -48,6 +50,8 @@ const actionSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('open-plan'), plan: z.int().positive() }),
   z.strictObject({ type: z.literal('import-plan'), text: z.string() }),
 ]) satisfies z.ZodType<DraftAction, unknown>;
+
+const screenSchema = z.strictObject({ project: z.string(), view: screenViewSchema });
 
 function runAction(design: Design, action: DraftAction): DesignView {
   switch (action.type) {
@@ -98,7 +102,35 @@ function toDraftData(view: DesignView): DraftData {
 
 export function createApp({ path, base, head, port, webFolder = WEB_FOLDER, ...options }: AppOptions) {
   const app = new Hono();
-  const { reviews, design: getDesign } = openProject({ path, base, ...options });
+  const { reviews, design } = openProject({ path, base, ...options });
+  /** Open pages. Each has one connection for all news: a browser allows only six to a server. */
+  const pages = new Map<SSEStreamingApi, () => void>();
+  let isDesigning = false;
+  const getDesign = (): Design => {
+    const opened = design();
+    if (!isDesigning) {
+      isDesigning = true;
+      for (const [page, stop] of pages) pages.set(page, follow(page, stop));
+    }
+    return opened;
+  };
+  /** Tells a page about changes of the draft, once somebody has opened the draft. */
+  const follow = (page: SSEStreamingApi, stop: () => void): (() => void) => {
+    stop();
+    return design().watch((revision) => {
+      void page.writeSSE({ event: 'draft', data: String(revision) });
+    });
+  };
+  function* knownGraphs(): Generator<KnownGraph> {
+    if (reviews.all().length === 0) reviews.review(base, head);
+    for (const { base: before, review, config } of reviews.all()) {
+      const { layers } = config.preset;
+      yield { graph: review.diff.head, layers };
+      yield { graph: before, layers };
+    }
+    const { diff, config } = getDesign().view();
+    yield { graph: diff.head, layers: config.preset.layers };
+  }
   const missing = { error: 'Такого файлу немає у двох версіях, які порівнюються' };
 
   app.use(guard(port));
@@ -143,19 +175,36 @@ export function createApp({ path, base, head, port, webFolder = WEB_FOLDER, ...o
   app.get('/api/draft/targets', (context) =>
     context.json(getDesign().targets(context.req.query('module') ?? '')),
   );
-  app.get('/api/draft/events', (context) =>
-    streamSSE(context, async (stream) => {
-      const stop = getDesign().watch((revision) => {
-        void stream.writeSSE({ event: 'draft', data: String(revision) });
-      });
-      stream.onAbort(stop);
-      while (!stream.aborted) {
-        await stream.writeSSE({ event: 'alive', data: '' });
-        await stream.sleep(ALIVE_EVERY);
+  app.get('/api/events', (context) =>
+    streamSSE(context, async (page) => {
+      const none = (): void => {};
+      pages.set(page, isDesigning ? follow(page, none) : none);
+      const forget = (): void => {
+        pages.get(page)?.();
+        pages.delete(page);
+      };
+      page.onAbort(forget);
+      while (!page.aborted) {
+        await page.writeSSE({ event: 'alive', data: '' });
+        await page.sleep(ALIVE_EVERY);
       }
-      stop();
+      forget();
     }),
   );
+  app.post('/api/screen', bodyLimit({ maxSize: MAX_BODY }), async (context) => {
+    const parsed = screenSchema.safeParse(await context.req.json().catch(() => null));
+    if (!parsed.success) return context.json({ error: 'Незрозуміло, що показати' }, 400);
+    const { project, view } = parsed.data;
+    if (project !== projectKey(path)) {
+      return context.json({ error: 'На цьому екрані відкрито інший проєкт' }, 409);
+    }
+    const unknown = findUnknown(view, knownGraphs);
+    if (unknown !== null) return context.json({ error: `Немає модуля або файлу ${unknown}` }, 404);
+    for (const page of pages.keys()) {
+      void page.writeSSE({ event: 'screen', data: JSON.stringify(view) });
+    }
+    return context.json({ screens: pages.size } satisfies ScreenAnswer);
+  });
   app.get('/api/plans', (context) =>
     context.json({
       plans: getDesign().plans(),

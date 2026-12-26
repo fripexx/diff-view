@@ -85,7 +85,7 @@ export const editDraft = {
     void attempt(loadPlans);
     return listenToDraft((revision) => {
       if (revision > (get().draft?.revision ?? -1)) load();
-    });
+    }, load);
   },
 
   apply: (...operations: Operation[]): Promise<boolean> => act({ type: 'apply', operations }),

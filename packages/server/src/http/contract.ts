@@ -93,6 +93,28 @@ export interface PlanList {
   presets: PresetInfo[];
 }
 
+/** How the screen should look. What is not named stays as it is. */
+export interface ScreenView {
+  view?: '2d' | '3d' | undefined;
+  mode?: 'review' | 'design' | undefined;
+  links?: 'all' | 'usual' | undefined;
+  highlight?: 'changes' | 'violations' | undefined;
+  /** Name like `features/share`; null selects nothing. */
+  module?: string | null | undefined;
+  file?: string | undefined;
+}
+
+export interface ScreenRequest {
+  /** Which project is meant, so a wrong port does not change another screen. */
+  project: string;
+  view: ScreenView;
+}
+
+export interface ScreenAnswer {
+  /** How many open pages have got the request. */
+  screens: number;
+}
+
 export type { LinkTarget, PlanComparison, PlanInfo };
 
 export interface ApiError {

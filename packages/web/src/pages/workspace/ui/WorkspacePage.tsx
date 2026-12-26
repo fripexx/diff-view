@@ -1,12 +1,13 @@
 import { useEffect, type CSSProperties } from 'react';
 import { editDraft, useDraft } from '@/features/edit-draft';
-import { explore, useExplore } from '@/features/explore';
+import { explore, keepLook, useExplore } from '@/features/explore';
 import { openFromAddress, useReview } from '@/features/open-review';
 import { usePanelSize } from '@/features/resize-panel';
 import { classNames } from '@/shared/lib';
 import { SidePanel } from '@/widgets/side-panel';
 import { TopBar } from '@/widgets/top-bar';
 import { TreeStage } from '@/widgets/tree-stage';
+import { followRequests, readTarget, showPending } from '../model/requests';
 
 export function WorkspacePage() {
   const mode = useExplore((state) => state.mode);
@@ -20,6 +21,7 @@ export function WorkspacePage() {
   const error = isDesign ? (project ? null : draft.error) : review.error;
 
   useEffect(() => {
+    readTarget();
     explore.follow();
     const onPopState = (): void => {
       const params = new URLSearchParams(location.search);
@@ -27,10 +29,13 @@ export function WorkspacePage() {
       const { base, head } = useReview.getState();
       const isSame = (params.get('base') ?? base) === base && (params.get('head') ?? head) === head;
       if (!isSame && base !== '') void openFromAddress();
+      keepLook();
     };
+    const stopFollowing = followRequests();
     addEventListener('hashchange', explore.follow);
     addEventListener('popstate', onPopState);
     return () => {
+      stopFollowing();
       removeEventListener('hashchange', explore.follow);
       removeEventListener('popstate', onPopState);
     };
@@ -59,6 +64,7 @@ export function WorkspacePage() {
     } else if (selected !== null && !modules.has(selected) && !files.has(selected)) {
       explore.select(null);
     }
+    showPending(project);
   }, [project, isDesign]);
 
   const style = { [isNarrow ? '--tall' : '--side']: `${size}px` } as CSSProperties;

@@ -62,6 +62,18 @@ pnpm check
 
 Чернетки й плани лежать у кеші Diff View, у проєкт нічого не пишеться. `archview plan ../movie-app` показує список, `--plan 1 --out spec.yaml` записує план туди, куди вкажеш.
 
+## Керування екраном
+
+`archview show` змінює вигляд уже відкритого екрана. Чернетку й файли вона не чіпає, а чого не названо, лишається як було:
+
+```sh
+pnpm archview show ../movie-app --mode design --view 2d
+pnpm archview show ../movie-app --module features/share --links all
+pnpm archview show ../movie-app --file src/features/share/index.ts --highlight violations
+```
+
+Якщо жодної вкладки не відкрито, команда відкриє її сама. Те саме працює в адресі: `?mode=design&view=2d&links=all&highlight=violations&module=features/share`.
+
 ## Claude Code
 
 MCP-сервер дає Claude Code архітектуру, правила, зміни гілки, чернетку й плани, а хук після кожної правки каже лише про нові порушення. Налаштування з готовими шляхами друкує команда, сама вона нічого не встановлює:
