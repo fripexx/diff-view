@@ -12,6 +12,7 @@
     "typecheck": "tsc -b && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm test",
+    "preview": "tsc -b && node scripts/preview.mjs",
     "archview": "node packages/server/bin/archview.js"
   },
   "devDependencies": {

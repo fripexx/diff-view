@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Diff View: перевірка сканера</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f6f7f9, #15171b);
+  --card: light-dark(#ffffff, #1f2228);
+  --text: light-dark(#1b1e24, #e8eaee);
+  --muted: light-dark(#565d6a, #a5acb9);
+  --line: light-dark(#d3d8e0, #3a3f49);
+  --uses: light-dark(#0b62c4, #7db6ff);
+  --used: light-dark(#a04400, #ffad66);
+  --peer: light-dark(#7a35b5, #cfa0ff);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, sans-serif; }
+header, main { max-width: 1500px; margin: 0 auto; padding: 16px 20px; }
+h1 { font-size: 22px; margin: 0 0 6px; }
+h2 { font-size: 17px; margin: 0; }
+h3 { font-size: 15px; margin: 16px 0 4px; }
+p { margin: 4px 0; }
+.muted { color: var(--muted); }
+input { font: inherit; width: min(360px, 100%); margin-top: 10px; padding: 8px 10px; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding-top: 0; }
+.layer { padding: 12px 0; border-top: 1px solid var(--line); }
+.blocks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.block { font: inherit; color: inherit; text-align: left; cursor: pointer; padding: 8px 12px; background: var(--card); border: 2px solid var(--line); border-radius: 6px; }
+.block strong, .block span { display: block; }
+.block span { font-size: 13px; color: var(--muted); }
+.block .role { font-weight: 600; min-height: 1.45em; }
+.block:hover { border-color: var(--muted); }
+.block.selected { border-color: var(--text); outline: 2px solid var(--text); }
+.block.uses { border-color: var(--uses); }
+.block.used { border-color: var(--used); }
+.block.uses.used { border-color: var(--uses) var(--used) var(--used) var(--uses); }
+.block.dim { opacity: .4; }
+.uses .role { color: var(--uses); }
+.used .role { color: var(--used); }
+.peers { margin-top: 8px; font-size: 14px; color: var(--peer); }
+aside { position: sticky; top: 12px; align-self: start; max-height: calc(100vh - 24px); overflow: auto; padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+ul { margin: 0; padding: 0; list-style: none; font-size: 14px; }
+li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; overflow-wrap: anywhere; }
+li b { font-weight: 600; white-space: nowrap; }
+li button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
+details { border-top: 1px solid var(--line); padding: 12px 0; }
+summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } aside { position: static; max-height: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <p id="totals"></p>
+  <p id="excluded" class="muted"></p>
+  <input id="search" type="search" placeholder="Пошук модуля за назвою" aria-label="Пошук модуля за назвою">
+</header>
+<main>
+  <div id="layers"></div>
+  <aside id="details" aria-live="polite"></aside>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const data = JSON.parse(document.getElementById('data').textContent);
+const byId = (id) => document.getElementById(id);
+const number = (value) => value.toLocaleString('uk');
+const plural = new Intl.PluralRules('uk');
+const words = (value, one, few, many) =>
+  number(value) + ' ' + ({ one, few }[plural.select(value)] ?? many);
+const inFiles = (value) => words(value, 'файл', 'файли', 'файлів');
+const inLines = (value) => words(value, 'рядок', 'рядки', 'рядків');
+const make = (tag, className, text) => {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+};
+
+const modules = new Map();
+const layerOf = new Map();
+for (const layer of data.layers) {
+  for (const module of layer.modules) {
+    modules.set(module.id, module);
+    layerOf.set(module.id, layer.name);
+  }
+}
+const label = (id) =>
+  modules.has(id) ? layerOf.get(id) + '/' + modules.get(id).name : id.replace(/^\w+:/, '');
+const byImports = (a, b) => b.imports - a.imports || a.id.localeCompare(b.id);
+const usesOf = (id) => data.links.filter((link) => link.from === id)
+  .map((link) => ({ id: link.to, imports: link.imports })).sort(byImports);
+const usersOf = (id) => data.links.filter((link) => link.to === id)
+  .map((link) => ({ id: link.from, imports: link.imports })).sort(byImports);
+
+const { totals } = data;
+byId('title').textContent = data.name + ': архітектура';
+byId('totals').textContent = [
+  inFiles(totals.files), inLines(totals.loc) + ' коду', words(modules.size, 'модуль', 'модулі', 'модулів'),
+  words(totals.fileLinks, "зв'язок", "зв'язки", "зв'язків") + ' між файлами',
+  number(totals.moduleLinks) + ' між модулями', "нерозв'язаних імпортів: " + totals.unresolved,
+].join(' · ');
+byId('excluded').textContent = 'Не входить у граф: тести (' + inFiles(totals.testFiles) + ', ' +
+  inLines(totals.testLoc) + ')' + data.routes.map((route) =>
+    ', маршрути Expo Router ' + route.path + ' (' + inFiles(route.files) + ')').join('') + '.';
+
+const blocks = new Map();
+let selected = null;
+
+for (const layer of data.layers) {
+  const row = make('section', 'layer');
+  const loc = layer.modules.reduce((sum, module) => sum + module.loc, 0);
+  row.append(make('h2', '', layer.name));
+  row.append(make('p', 'muted', words(layer.modules.length, 'модуль', 'модулі', 'модулів') + ', ' + inLines(loc)));
+  const list = make('div', 'blocks');
+  for (const module of layer.modules) {
+    const block = make('button', 'block');
+    block.type = 'button';
+    block.append(make('strong', '', module.name));
+    block.append(make('span', '', inLines(module.loc) + ', ' + inFiles(module.files.length)));
+    block.append(make('span', 'role', ''));
+    block.addEventListener('click', () => select(selected === module.id ? null : module.id));
+    blocks.set(module.id, block);
+    list.append(block);
+  }
+  row.append(list);
+  const peers = data.links.filter((link) =>
+    layerOf.get(link.from) === layer.name && layerOf.get(link.to) === layer.name);
+  if (peers.length > 0) {
+    row.append(make('p', 'peers', 'Імпорти всередині шару: ' + peers.map((link) =>
+      modules.get(link.from).name + ' → ' + modules.get(link.to).name + ' (' + link.imports + ')').join(', ')));
+  }
+  byId('layers').append(row);
+}
+
+if (data.others.length > 0) {
+  const group = make('details');
+  group.append(make('summary', '', 'Поза шарами: worker, скрипти, конфіги (' + inFiles(data.others.length) + ')'));
+  group.append(fileList(data.others));
+  byId('layers').append(group);
+}
+
+function fileList(files, prefix = '') {
+  const list = make('ul');
+  for (const file of files) {
+    const item = make('li');
+    item.append(make('span', '', file.path.slice(prefix.length)), make('b', '', inLines(file.loc)));
+    list.append(item);
+  }
+  return list;
+}
+
+function linkList(title, links) {
+  const part = document.createDocumentFragment();
+  part.append(make('h3', '', title + ': ' + links.length));
+  const list = make('ul');
+  for (const link of links) {
+    const item = make('li');
+    const known = modules.has(link.id);
+    const name = make(known ? 'button' : 'span', '', label(link.id));
+    if (known) name.addEventListener('click', () => select(link.id));
+    item.append(name, make('b', '', words(link.imports, 'імпорт', 'імпорти', 'імпортів')));
+    list.append(item);
+  }
+  part.append(list);
+  return part;
+}
+
+function select(id) {
+  selected = id;
+  const uses = id ? usesOf(id) : [];
+  const users = id ? usersOf(id) : [];
+  const details = byId('details');
+  details.replaceChildren();
+  if (id) {
+    const module = modules.get(id);
+    details.append(make('h2', '', label(id)));
+    details.append(make('p', 'muted', inLines(module.loc) + ', ' + inFiles(module.files.length) + ', тестів: ' + module.tests));
+    details.append(linkList('Його використовують', users), linkList('Він використовує', uses));
+    details.append(make('h3', '', 'Файли: ' + module.files.length), fileList(module.files, module.path + '/'));
+    details.scrollTop = 0;
+  } else {
+    details.append(make('p', 'muted', 'Натисни на модуль, щоб побачити, що він використовує, хто використовує його і які в ньому файли.'));
+  }
+  paint(uses, users);
+}
+
+function paint(uses = selected ? usesOf(selected) : [], users = selected ? usersOf(selected) : []) {
+  const query = byId('search').value.trim().toLowerCase();
+  const usesIds = new Set(uses.map((link) => link.id));
+  const userIds = new Set(users.map((link) => link.id));
+  for (const [id, block] of blocks) {
+    const isUsed = usesIds.has(id);
+    const isUser = userIds.has(id);
+    const found = query === '' || label(id).toLowerCase().includes(query);
+    block.classList.toggle('selected', id === selected);
+    block.classList.toggle('uses', isUsed);
+    block.classList.toggle('used', isUser);
+    block.classList.toggle('dim', query !== '' ? !found : selected !== null && id !== selected && !isUsed && !isUser);
+    block.setAttribute('aria-pressed', String(id === selected));
+    block.querySelector('.role').textContent =
+      isUsed && isUser ? 'взаємно' : isUsed ? '↓ використовується ним' : isUser ? '↑ використовує його' : '';
+  }
+}
+
+byId('search').addEventListener('input', () => paint());
+select(null);
+</script>
+</body>
+</html>
