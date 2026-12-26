@@ -1,18 +1,5 @@
 import type { ContainerNode, Edge, Exclusion, Graph, SkippedImport } from '@archview/core';
-
-const number = (value: number): string => String(value).replace(/\B(?=(\d{3})+$)/g, ' ');
-
-/** Ukrainian plural: 1 файл, 2 файли, 5 файлів. */
-export function plural(value: number, one: string, few: string, many: string): string {
-  const tens = value % 100;
-  const units = value % 10;
-  const teen = tens >= 11 && tens <= 14;
-  const word = teen ? many : units === 1 ? one : units >= 2 && units <= 4 ? few : many;
-  return `${number(value)} ${word}`;
-}
-
-const inFiles = (value: number): string => plural(value, 'файл', 'файли', 'файлів');
-const inLines = (value: number): string => plural(value, 'рядок', 'рядки', 'рядків');
+import { inFiles, inLines, number, plural } from './text.js';
 
 const SOURCES: Record<Exclusion['source'], string> = {
   default: 'типово',

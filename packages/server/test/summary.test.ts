@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { mostConnected } from '../src/index.js';
-import { plural } from '../src/summary.js';
+import { plural } from '../src/text.js';
 
 it.each([
   [1, '1 файл'],
