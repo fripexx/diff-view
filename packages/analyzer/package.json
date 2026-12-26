@@ -1,0 +1,17 @@
+{
+  "name": "@archview/analyzer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@archview/core": "workspace:*",
+    "ignore": "^7.0.18",
+    "oxc-parser": "^0.164.0"
+  }
+}
