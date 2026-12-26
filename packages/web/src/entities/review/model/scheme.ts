@@ -75,7 +75,7 @@ function toLink(link: ProjectLink | ElementLink, project: Project, quiet: boolea
 }
 
 /** The whole application: columns are layers, and folders of the shared layer are unfolded. */
-export function applicationScheme(project: Project): SchemeLevel {
+export function applicationScheme(project: Project, { canAdd = false } = {}): SchemeLevel {
   const elementsOf = new Map<string, ProjectElement[]>();
   for (const element of project.elements.values()) {
     elementsOf.set(element.module, [...(elementsOf.get(element.module) ?? []), element]);
@@ -111,6 +111,7 @@ export function applicationScheme(project: Project): SchemeLevel {
       ...{ id: layer.id, label: layer.name, items },
       count: items.filter(({ status }) => status !== 'removed').length,
       canSelect: !layer.isCore,
+      canAdd: canAdd && !layer.isCore,
     };
   });
   const isUnfolded = (id: string): boolean => elementsOf.has(id);
@@ -140,7 +141,7 @@ export function applicationScheme(project: Project): SchemeLevel {
     });
   }
   return {
-    scheme: { columns: columns.filter(({ items }) => items.length > 0), links },
+    scheme: { columns: columns.filter((one) => one.items.length > 0 || one.canAdd), links },
     sources: new Map(),
     ghosts,
   };

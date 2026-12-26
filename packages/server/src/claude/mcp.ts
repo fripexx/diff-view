@@ -177,7 +177,7 @@ export function createMcpServer(options: ProjectOptions): McpServer {
         steps: z
           .array(operationSchema)
           .default([])
-          .describe('Steps in order. Add a module before the links that lead to it'),
+          .describe('Steps in order. Add a module before the links that lead to it. A link may end at an element of the shared layer, shared/ui/Button; prefer that to the whole folder'),
         undo: z.boolean().default(false).describe('Take back the last change instead of steps'),
       }),
       annotations: {

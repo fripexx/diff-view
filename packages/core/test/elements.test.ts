@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addOperation,
   applyOperations,
   buildGraph,
+  comparePlan,
+  createLinkCheck,
   diffGraphs,
   elementId,
   parseGraph,
+  rebaseOperations,
+  toOperations,
+  toPlan,
   type Graph,
   type Operation,
 } from '../src/index.js';
@@ -88,7 +94,7 @@ describe('elements in a graph', () => {
     ]);
   });
 
-  it('describes blocks of a draft, but a README comes first', () => {
+  it('describes blocks of a draft, and what the person writes there replaces a README', () => {
     const graph = design(
       { type: 'add-module', module: 'pages/new', about: 'Навіщо' },
       { type: 'add-module', module: 'pages/silent' },
@@ -101,7 +107,113 @@ describe('elements in a graph', () => {
     };
     expect(about('slice:pages/new')).toEqual({ text: 'Навіщо', source: 'draft' });
     expect(about('slice:pages/silent')).toBeNull();
-    expect(about(PAGE)?.text).toBe('З файлу');
+    expect(about(PAGE)).toEqual({ text: 'Нотатка', source: 'draft' });
     expect(about(UI)).toEqual({ text: 'Деталі екрана', source: 'draft' });
+  });
+});
+
+describe('links of a draft to elements', () => {
+  const BUTTON = elementId('shared/ui/Button');
+  /** The page takes both elements, one of them through the index of the whole folder. */
+  const wide = (): Graph => {
+    const graph = base();
+    const [text] = graph.elements;
+    const [page] = graph.nodes.filter((node) => node.id === 'file:pages/home/index.ts');
+    const file = (path: string) => ({ ...page!, id: `file:${path}`, path, parent: UI });
+    const [edge] = graph.edges;
+    return parseGraph({
+      ...graph,
+      nodes: [...graph.nodes, file('shared/ui/Button/index.ts'), file('shared/ui/index.ts')],
+      edges: [...graph.edges, { ...edge!, to: 'file:shared/ui/index.ts' }],
+      elements: [
+        ...graph.elements,
+        { ...text!, id: BUTTON, name: 'Button', path: 'shared/ui/Button', files: ['file:shared/ui/Button/index.ts'] },
+      ],
+      elementLinks: [...graph.elementLinks, { ...graph.elementLinks[0]!, to: BUTTON }],
+    });
+  };
+  const steps = (...list: Operation[]): Operation[] =>
+    list.reduce<Operation[]>((all, step) => addOperation(wide(), all, step, LAYERS), []);
+  const draw = (...list: Operation[]) => applyOperations(wide(), steps(...list), LAYERS).graph;
+  const link = (type: 'add-link' | 'remove-link', from: string, to: string): Operation => ({ type, from, to });
+  const NEW: Operation = { type: 'add-module', module: 'pages/new' };
+
+  it('lead to the exact element and to its folder for the rules', () => {
+    const graph = draw(
+      NEW,
+      link('add-link', 'pages/new', 'shared/ui/Text'),
+      link('add-link', 'pages/new', 'shared/ui/Button'),
+    );
+    expect(ends(graph)).toEqual([[PAGE, TEXT], [PAGE, BUTTON], ['slice:pages/new', TEXT], ['slice:pages/new', BUTTON]]);
+    const { modules } = diffGraphs(wide(), graph).edges;
+    expect(modules).toMatchObject([{ from: 'slice:pages/new', to: UI, status: 'added' }]);
+  });
+
+  it('are cut one by one, and the last one takes the link of modules along', () => {
+    const one = draw(link('remove-link', 'pages/home', 'shared/ui/Text'));
+    expect(ends(one)).toEqual([[PAGE, BUTTON]]);
+    expect(one.edges.map((edge) => edge.to)).toEqual(['file:shared/ui/index.ts']);
+    const none = draw(
+      link('remove-link', 'pages/home', 'shared/ui/Text'),
+      link('remove-link', 'pages/home', 'shared/ui/Button'),
+    );
+    expect([none.edges, none.elementLinks]).toEqual([[], []]);
+  });
+
+  it('cancel each other and go together with their folder', () => {
+    const cut = link('remove-link', 'pages/home', 'shared/ui/Text');
+    expect(steps(cut, link('add-link', 'pages/home', 'shared/ui/Text'))).toEqual([]);
+    const folder = link('remove-link', 'pages/home', 'shared/ui');
+    expect(steps(cut, folder)).toEqual([folder]);
+    const back = link('add-link', 'pages/home', 'shared/ui');
+    expect(steps(folder, link('add-link', 'pages/home', 'shared/ui/Text'), back)).toEqual([]);
+    const planned = link('add-link', 'pages/new', 'shared/ui/Text');
+    expect(steps(NEW, planned, { type: 'remove-module', module: 'shared/ui' })).toEqual([
+      NEW,
+      { type: 'remove-module', module: 'shared/ui' },
+    ]);
+    expect(steps(NEW, planned, link('remove-link', 'pages/new', 'shared/ui'))).toEqual([NEW]);
+  });
+
+  it.each([
+    ['a link that exists', link('add-link', 'pages/home', 'shared/ui/Text')],
+    ['an unknown element', link('add-link', 'pages/home', 'shared/ui/None')],
+    ['an element of its own', link('add-link', 'shared/ui', 'shared/ui/Text')],
+    ['an element as the start', link('add-link', 'shared/ui/Text', 'pages/home')],
+  ])('refuse %s', (_, step) => {
+    expect(() => steps(step)).toThrow();
+  });
+
+  it('stay readable in older drafts, with a folder as the target and a new folder', () => {
+    const older: Operation[] = [
+      { type: 'add-module', module: 'shared/services' },
+      NEW,
+      link('add-link', 'pages/new', 'shared/services'),
+      link('add-link', 'pages/new', 'shared/ui'),
+    ];
+    expect(rebaseOperations(wide(), older, LAYERS)).toEqual({ operations: older, dropped: [] });
+    expect(ends(draw(...older)).slice(2)).toEqual([['slice:pages/new', UI]]);
+  });
+
+  it('are checked like links to their folder', () => {
+    const check = createLinkCheck(wide(), {
+      layers: LAYERS,
+      rules: [{ id: 'none', type: 'layer-access', title: '', severity: 'error', allow: { pages: [], shared: [] } }],
+    });
+    expect(check('pages/home', 'shared/ui/Text')).toEqual(['none']);
+  });
+
+  it('survive a plan and are compared with code', () => {
+    const operations = steps(NEW, link('add-link', 'pages/new', 'shared/ui/Text'));
+    const plan = toPlan(
+      { number: 1, project: 'demo', created: 'now', preset: 'fsd', base: { ref: 'main', commit: 'a' } },
+      operations,
+    );
+    expect(toOperations(plan)).toEqual(operations);
+    const compare = (...built: Operation[]) => comparePlan(plan, wide(), draw(NEW, ...built), LAYERS);
+    const text = link('add-link', 'pages/new', 'shared/ui/Text');
+    const button = link('add-link', 'pages/new', 'shared/ui/Button');
+    expect(compare(text)).toMatchObject({ missing: [], different: [], extra: [] });
+    expect(compare(button)).toMatchObject({ missing: [text], extra: [button] });
   });
 });

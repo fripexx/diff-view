@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Operation } from './draft.js';
+import { indexElements } from './elements.js';
 import { indexModules, linkKey, type LayerInfo, type ModuleLink } from './modules.js';
 import { compare } from './order.js';
 import type { Graph } from './schema.js';
@@ -119,6 +120,7 @@ export function comparePlan(
 ): PlanComparison {
   const before = indexModules(base, layers);
   const after = indexModules(head, layers);
+  const [oldUses, uses] = [indexElements(base, before).uses, indexElements(head, after).uses];
   const result: PlanComparison = { done: [], missing: [], different: [], extra: [] };
   const nameOf = (module: string): string => module.split('/').at(-1) ?? module;
   const isNew = (module: string): boolean =>
@@ -155,6 +157,13 @@ export function comparePlan(
   }
 
   const known = new Set<string>();
+  /** Links of modules that the plan describes by elements, so elements are compared too. */
+  const exact = new Set<string>();
+  const whole = new Set<string>();
+  const folderOf = (name: string): string | null => {
+    const folder = name.slice(0, name.lastIndexOf('/'));
+    return after.modules.has(folder) || before.modules.has(folder) ? folder : null;
+  };
   const place = (module: string): string | null =>
     places.has(module) ? (places.get(module) ?? null) : module;
   for (const operation of toOperations(plan)) {
@@ -163,7 +172,10 @@ export function comparePlan(
     const [from, to] = [place(operation.from), place(operation.to)];
     if (from === null || to === null) continue;
     known.add(linkKey(from, to));
-    const exists = after.links.has(linkKey(from, to));
+    const folder = folderOf(to);
+    if (folder === null) whole.add(linkKey(from, to));
+    else exact.add(linkKey(from, folder)).forEach((key) => known.add(key));
+    const exists = after.links.has(linkKey(from, to)) || uses.has(linkKey(from, to));
     if (exists === (operation.type === 'add-link')) {
       result.done.push(planned);
       continue;
@@ -202,6 +214,16 @@ export function comparePlan(
   };
   addExtraLinks('add-link', after.links, before.links);
   addExtraLinks('remove-link', before.links, after.links);
+  for (const [type, links, other] of [
+    ['add-link', uses, oldUses],
+    ['remove-link', oldUses, uses],
+  ] as const) {
+    for (const [key, { from, to }] of links) {
+      const link = linkKey(from, folderOf(to) ?? '');
+      if (other.has(key) || known.has(key) || whole.has(link) || !exact.has(link)) continue;
+      result.extra.push({ type, from, to });
+    }
+  }
 
   sortItems(result.done);
   sortItems(result.missing);

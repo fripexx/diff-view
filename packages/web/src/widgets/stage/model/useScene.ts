@@ -9,6 +9,7 @@ import {
 import { explore, useExplore, type ExploreState } from '@/features/explore';
 import { editDraft, useDraft } from '@/features/edit-draft';
 import { useReview } from '@/features/open-review';
+import { startAdding } from './startAdding';
 import { createScene, linearTimeline, type SceneHandle, type SceneState } from '@/shared/scene';
 
 function toSceneState(
@@ -94,10 +95,7 @@ export function useScene(
           onEnter: explore.enter,
           onFloor: (id) => explore.goTo({ kind: 'layer', id }),
           onAdd: (id) => {
-            const layer = id.split(/[:/]/).at(-1) ?? id;
-            explore.goTo({ kind: 'application' });
-            useExplore.setState({ tab: 'summary', isPanelOpen: true });
-            editDraft.startAdding(layer);
+            startAdding(id);
           },
           onOffer: (offer) => useExplore.setState({ offer }),
           onTurn: () => useExplore.setState({ angle: null }),

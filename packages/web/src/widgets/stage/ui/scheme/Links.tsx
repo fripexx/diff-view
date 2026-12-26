@@ -1,4 +1,9 @@
-import { ViewportPortal, type Edge, type EdgeProps } from '@xyflow/react';
+import {
+  ViewportPortal,
+  type ConnectionLineComponentProps,
+  type Edge,
+  type EdgeProps,
+} from '@xyflow/react';
 import { memo, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { classNames } from '@/shared/lib';
@@ -24,6 +29,21 @@ const Link = memo(function Link({ id, data }: EdgeProps<LinkEdge>) {
 });
 
 export const edgeTypes = { link: Link };
+
+/** Follows the pointer; red when the link would break a rule. */
+export function DrawnLine({ fromX, fromY, toX, toY, toNode }: ConnectionLineComponentProps) {
+  const isBad = useLook(({ linking }) => linking?.targets?.get(toNode?.id ?? '') === false);
+  // A link to a card on the left ends at its right side, as the finished one will.
+  const isBack = toNode !== null && toNode.internals.positionAbsolute.x < fromX;
+  const endX = isBack ? toNode.internals.positionAbsolute.x + (toNode.measured.width ?? 0) : toX;
+  const bend = Math.max(50, Math.abs(endX - fromX) * 0.5);
+  return (
+    <path
+      className={classNames('drawn', isBad && 'bad')}
+      d={`M${fromX} ${fromY}C${fromX + bend} ${fromY} ${endX + (isBack ? bend : -bend)} ${toY} ${endX} ${toY}`}
+    />
+  );
+}
 
 /** Names of links stand above all lines. */
 export function Labels() {

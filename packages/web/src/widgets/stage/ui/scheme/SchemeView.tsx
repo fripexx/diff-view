@@ -17,6 +17,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { applicationScheme, commitTimeline, type Project } from '@/entities/review';
+import { editDraft, useDraft, useTargets } from '@/features/edit-draft';
 import { explore, useExplore, type ExploreState } from '@/features/explore';
 import { useReview } from '@/features/open-review';
 import { classNames } from '@/shared/lib';
@@ -33,9 +34,10 @@ import {
   type SchemeState,
 } from '@/shared/scheme';
 import { Icon } from '@/shared/ui';
+import { startAdding } from '../../model/startAdding';
 import { nodeTypes, type SchemeNode } from './Items';
-import { edgeTypes, Labels, LinesKey, type LinkEdge } from './Links';
-import { useLook } from './look';
+import { DrawnLine, edgeTypes, Labels, LinesKey, type LinkEdge } from './Links';
+import { canLink, useLook } from './look';
 import './scheme.css';
 
 /** Height of the names of columns, which cover the top of the stage. */
@@ -87,14 +89,14 @@ function toState(
   };
 }
 
-function toNodes({ boxes, columns }: SchemePlaces): SchemeNode[] {
+function toNodes({ boxes, columns }: SchemePlaces, isDesign: boolean): SchemeNode[] {
   const common = (id: string) => {
     const { x, y, width, height } = boxes.get(id)!;
     return { id, position: { x, y }, width, height };
   };
   return columns.flatMap(({ column }) =>
     column.items.flatMap((item): SchemeNode[] => [
-      { ...common(item.id), type: item.rows === null ? 'card' : 'frame', data: { item } },
+      { ...common(item.id), type: item.rows === null ? 'card' : 'frame', data: { item, canStart: isDesign && item.status !== 'removed' } },
       ...(item.rows ?? []).map((row, index, rows): SchemeNode => ({
         ...common(row.id),
         type: 'row',
@@ -126,6 +128,16 @@ function Heads({ places }: { places: SchemePlaces }) {
             <span>{column.label}</span>
           )}
           {column.count > 1 && <small>{column.count}</small>}
+          {column.canAdd && (
+            <button
+              className="add"
+              title={`Додати блок у шар ${column.label}`}
+              aria-label={`Додати блок у шар ${column.label}`}
+              onClick={() => startAdding(column.id)}
+            >
+              +
+            </button>
+          )}
         </div>
       ))}
     </div>
@@ -226,6 +238,24 @@ function useSchemeLook(
   return { routes, hover };
 }
 
+/** Tells which cards may be the other end of the link that is being drawn. */
+function useLinking(project: Project): string | null {
+  const linking = useDraft((state) => state.linking);
+  const targets = useTargets(project.modules.get(linking ?? '')?.short ?? '', linking !== null);
+  useLayoutEffect(() => {
+    if (linking === null) return undefined;
+    const ids = new Map(
+      [...project.modules.values(), ...project.elements.values()].map(({ id, short }) => [short, id]),
+    );
+    const allowed = new Map(
+      targets.map(({ module, breaks }) => [ids.get(module) ?? '', breaks.length === 0] as const),
+    );
+    useLook.setState({ linking: { from: linking, targets: targets.length > 0 ? allowed : null } });
+    return () => useLook.setState({ linking: null });
+  }, [linking, targets, project]);
+  return linking;
+}
+
 /** Moves the picture under a stage of the given size. */
 function useCamera(places: SchemePlaces, stage: Size, project: Project) {
   const flow = useReactFlow();
@@ -316,7 +346,7 @@ function Scheme({ project }: { project: Project }) {
 
   const steps = useReview((state) => state.steps);
 
-  const level = useMemo(() => applicationScheme(project), [project]);
+  const level = useMemo(() => applicationScheme(project, { canAdd: isDesign }), [project, isDesign]);
   const model = level.scheme;
   const timeline = useMemo(
     () =>
@@ -325,13 +355,16 @@ function Scheme({ project }: { project: Project }) {
         : commitTimeline(project, level, steps),
     [project, level, steps, isDesign],
   );
-  const arranged = useMemo(() => arrangeScheme(model), [model]);
+  const arranged = useMemo(() => arrangeScheme(model, { isCalm: isDesign }), [model, isDesign]);
   const places = useMemo(
     () => placeScheme(arranged, { cards, columns, descriptions }),
     [arranged, cards, columns, descriptions],
   );
   const { routes, hover } = useSchemeLook(project, model, places, timeline);
-  const nodes = useMemo(() => toNodes(places), [places]);
+  const linking = useLinking(project);
+  /** The link is drawn with the pointer held down. */
+  const [isDrawing, setDrawing] = useState(false);
+  const nodes = useMemo(() => toNodes(places, isDesign), [places, isDesign]);
   const edges = useMemo(
     () =>
       model.links.flatMap((link): LinkEdge[] => {
@@ -368,6 +401,10 @@ function Scheme({ project }: { project: Project }) {
 
   const pick: NodeMouseHandler<SchemeNode> = (_, node) => {
     const id = level.ghosts.get(node.id) ?? node.id;
+    if (useDraft.getState().linking !== null) {
+      if (canLink(id)) void editDraft.finishLinking(id);
+      return;
+    }
     const state = useExplore.getState();
     explore.select(id === state.selected && state.file === null ? null : id);
   };
@@ -395,7 +432,10 @@ function Scheme({ project }: { project: Project }) {
   return (
     <div
       ref={stage}
-      className={classNames('scheme', zoom < FAR && 'far', !descriptions && 'nods')}
+      className={classNames(
+        ...['scheme', zoom < FAR && 'far', !descriptions && 'nods'],
+        ...[linking !== null && 'linking', isDrawing && 'drawing'],
+      )}
       role="group"
       tabIndex={0}
       aria-label="Схема архітектури зліва направо. Стрілки пересувають, плюс і мінус міняють масштаб. Усі модулі є також у панелі"
@@ -410,7 +450,20 @@ function Scheme({ project }: { project: Project }) {
         minZoom={MIN_ZOOM}
         maxZoom={MAX_ZOOM}
         nodesDraggable={false}
-        nodesConnectable={false}
+        nodesConnectable={isDesign}
+        connectOnClick={false}
+        connectionLineComponent={DrawnLine}
+        isValidConnection={({ target }) => canLink(target)}
+        onConnectStart={(_, { nodeId }) => {
+          if (nodeId === null) return;
+          setDrawing(true);
+          editDraft.startLinking(nodeId);
+        }}
+        onConnect={({ target }) => void editDraft.finishLinking(target)}
+        onConnectEnd={() => {
+          setDrawing(false);
+          editDraft.stopLinking();
+        }}
         nodesFocusable={false}
         edgesFocusable={false}
         elementsSelectable={false}
@@ -422,9 +475,17 @@ function Scheme({ project }: { project: Project }) {
           if (event) camera.isMoved.current = true;
         }}
         onNodeClick={pick}
-        onNodeMouseEnter={(_, { id }) => hover(id)}
-        onNodeMouseLeave={() => hover(null)}
-        onPaneClick={() => explore.select(null)}
+        onNodeMouseEnter={(_, { id }) => {
+          hover(id);
+          if (linking !== null) editDraft.aimAt(id);
+        }}
+        onNodeMouseLeave={() => {
+          hover(null);
+          if (linking !== null) editDraft.aimAt(null);
+        }}
+        onPaneClick={() => {
+          if (linking === null) explore.select(null);
+        }}
       >
         <Labels />
         <SmallMap places={places} stage={size} />

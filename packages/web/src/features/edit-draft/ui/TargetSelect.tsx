@@ -3,20 +3,24 @@ import { useEffect, useState } from 'react';
 import { fetchTargets } from '@/entities/design';
 import { useDraft } from '../model/store';
 
+const NOTHING: Targets = [];
+
 /** Asks which rules a link would break; the same engine answers that checks real code. */
-export function useTargets(module: string): Targets {
+export function useTargets(module: string, isNeeded = true): Targets {
   const revision = useDraft((state) => state.draft?.revision);
-  const [targets, setTargets] = useState<Targets>([]);
+  const [targets, setTargets] = useState<Targets>(NOTHING);
   useEffect(() => {
+    if (!isNeeded) return undefined;
     let isCurrent = true;
     fetchTargets(module).then(
       (found) => isCurrent && setTargets(found),
-      () => isCurrent && setTargets([]),
+      () => isCurrent && setTargets(NOTHING),
     );
     return () => {
       isCurrent = false;
+      setTargets(NOTHING);
     };
-  }, [module, revision]);
+  }, [module, revision, isNeeded]);
   return targets;
 }
 

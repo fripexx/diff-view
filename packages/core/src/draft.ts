@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { diffGraphs, diffViolations, type GraphDiff, type ViolationsDiff } from './diff.js';
-import { keepElements } from './elements.js';
+import { indexElements, keepElements } from './elements.js';
 import { indexModules, linkKey, type LayerInfo } from './modules.js';
 import { compare } from './order.js';
 import { ancestry, rollUp } from './rollup.js';
@@ -17,7 +17,10 @@ import {
 const name = z.string().trim().min(1).max(200);
 const about = z.string().trim().max(2000);
 
-/** One step of a design. Modules are named `layer/module`, as in the tree. */
+/**
+ * One step of a design. Modules are named `layer/module`, as in the tree. A link may also lead to
+ * an element of the shared layer: `shared/ui/Button`.
+ */
 export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('add-module'), module: name, about: about.optional() }),
   z.strictObject({ type: z.literal('remove-module'), module: name }),
@@ -40,10 +43,12 @@ export const removedModuleRule = {
 
 const NEW_NAME = /^[a-zA-Z0-9][\w-]*$/;
 
+const isInside = (name: string, module: string): boolean => name.startsWith(`${module}/`);
+
 const mentions = (operation: Operation, module: string): boolean =>
   'module' in operation
     ? operation.module === module
-    : operation.from === module || operation.to === module;
+    : operation.from === module || operation.to === module || isInside(operation.to, module);
 
 const isLink = (operation: Operation, type: 'add-link' | 'remove-link', from: string, to: string) =>
   operation.type === type && operation.from === from && operation.to === to;
@@ -55,6 +60,7 @@ export function applyOperations(
   layers: readonly LayerInfo[],
 ): { graph: Graph; dangling: Edge[] } {
   const index = indexModules(base, layers);
+  const known = indexElements(base, index);
   const removed = new Set<string>();
   const cut = new Set<string>();
   for (const operation of operations) {
@@ -103,36 +109,77 @@ export function applyOperations(
     planned.set(operation.module, container(kind, `${index.prefix}${operation.module}`, layer));
   }
 
+  const { elements, elementLinks } = keepElements(base, isGone, (from, to) => {
+    const [source, target] = [index.nameOf(from) ?? '', index.nameOf(to) ?? ''];
+    return cut.has(linkKey(source, target));
+  });
+  const nameOfElement = new Map([...known.elements].map(([name, { id }]) => [id, name]));
+  const ownerOf = new Map(base.elements.map(({ id, parent }) => [id, parent]));
+  const userOf = (from: string): string => index.nameOf(ownerOf.get(from) ?? from) ?? '';
+  const keptLinks = elementLinks.filter(
+    ({ from, to }) => !cut.has(linkKey(userOf(from), nameOfElement.get(to) ?? '')),
+  );
+  // Files of an element go with the link to it. An index file of the whole folder stays in use
+  // for as long as the module takes something else from there.
+  const elementOfFile = new Map(
+    [...known.elements].flatMap(([name, { files }]) => files.map((file) => [file, name] as const)),
+  );
+  const stillUsed = new Set(
+    keptLinks.map(({ from, to }) =>
+      linkKey(userOf(from), index.nameOf(ownerOf.get(to) ?? to) ?? ''),
+    ),
+  );
+  const abandoned = new Set(
+    operations.flatMap((operation) => {
+      if (operation.type !== 'remove-link') return [];
+      const key = linkKey(operation.from, known.folderOf(operation.to) ?? '');
+      return known.elements.has(operation.to) && !stillUsed.has(key) ? [key] : [];
+    }),
+  );
+  const isCut = (edge: Edge): boolean => {
+    const key = index.edgeName(edge);
+    const element = elementOfFile.get(edge.to);
+    return (
+      cut.has(key) ||
+      abandoned.has(key) ||
+      (element !== undefined && cut.has(linkKey(index.nameOf(edge.from) ?? '', element)))
+    );
+  };
+
   const edges: Edge[] = [];
   const dangling: Edge[] = [];
   for (const edge of base.edges) {
-    if (isGone(edge.from) || cut.has(index.edgeName(edge))) continue;
+    if (isGone(edge.from) || isCut(edge)) continue;
     (isGone(edge.to) ? dangling : edges).push(edge);
   }
-  const { elements, elementLinks } = keepElements(
-    base,
-    isGone,
-    (from, to) => cut.has(linkKey(index.nameOf(from) ?? '', index.nameOf(to) ?? '')),
-  );
   const sharedFolders = new Set(base.elements.map((element) => element.parent));
   const idOf = (module: string): string | undefined =>
     planned.get(module) ?? index.modules.get(module)?.id;
+  const drawn = new Map<string, Edge>();
   for (const operation of operations) {
     if (operation.type !== 'add-link') continue;
-    const [from, to] = [idOf(operation.from), idOf(operation.to)];
+    const element = known.elements.get(operation.to);
+    const [from, to] = [idOf(operation.from), element?.parent ?? idOf(operation.to)];
     if (from === undefined || to === undefined || !nodes.has(from) || !nodes.has(to)) continue;
-    edges.push({
-      ...{ from, to, imports: 1, typeImports: 0, dynamicImports: 0 },
-      ...{ typeOnly: false, loading: 'static' as const },
-    });
-    // A design names folders, not what is inside of them.
-    if (sharedFolders.has(to)) elementLinks.push({ from, to, imports: 1, names: [], typeOnly: false });
+    // Links to several elements of one folder are one link between modules.
+    const edge = drawn.get(linkKey(from, to));
+    if (edge) edge.imports += 1;
+    else {
+      drawn.set(linkKey(from, to), {
+        ...{ from, to, imports: 1, typeImports: 0, dynamicImports: 0 },
+        ...{ typeOnly: false, loading: 'static' as const },
+      });
+    }
+    // An older draft may name only the folder, so that is where its link leads.
+    if (element || sharedFolders.has(to)) {
+      keptLinks.push({ from, to: element?.id ?? to, imports: 1, names: [], typeOnly: false });
+    }
   }
+  edges.push(...drawn.values());
   for (const operation of operations) {
     if (operation.type !== 'add-module' && operation.type !== 'describe') continue;
     const node = nodes.get(idOf(operation.module) ?? '');
-    // The README of a module says more than a note about it.
-    if (!node || node.kind === 'file' || node.description) continue;
+    if (!node || node.kind === 'file') continue;
     node.description = operation.about ? { text: operation.about, source: 'draft' } : null;
   }
   edges.sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to));
@@ -152,7 +199,7 @@ export function applyOperations(
       (a, b) => compare(a.path, b.path) || compare(a.kind, b.kind),
     ),
     edges,
-    ...{ elements, elementLinks },
+    ...{ elements, elementLinks: keptLinks },
     rollups: { modules: rollUp(nodes, edges, 'module'), layers: rollUp(nodes, edges, 'layer') },
     unresolved: base.unresolved.filter(isKept),
     skippedImports: base.skippedImports.filter(isKept),
@@ -173,15 +220,17 @@ export function addOperation(
   operation: Operation,
   layers: readonly LayerInfo[],
 ): Operation[] {
-  const { modules, links } = indexModules(
-    applyOperations(base, operations, layers).graph,
-    layers,
-  );
+  const { graph } = applyOperations(base, operations, layers);
+  const index = indexModules(graph, layers);
+  const { modules, links } = index;
+  const { elements, uses } = indexElements(graph, index);
   const without = (test: (item: Operation) => boolean): Operation[] =>
     operations.filter((item) => !test(item));
   const need = (module: string): void => {
     if (!modules.has(module)) throw new DraftError(`У чернетці немає модуля ${module}`);
   };
+  const isUsed = (from: string, to: string): boolean =>
+    links.has(linkKey(from, to)) || uses.has(linkKey(from, to));
 
   switch (operation.type) {
     case 'add-module': {
@@ -219,17 +268,32 @@ export function addOperation(
     case 'add-link': {
       const { from, to } = operation;
       need(from);
-      need(to);
-      if (from === to) throw new DraftError('Модуль не може залежати сам від себе');
-      if (links.has(linkKey(from, to))) throw new DraftError(`Звʼязок ${from} → ${to} уже є`);
+      if (!elements.has(to)) need(to);
+      if (from === to || isInside(to, from)) {
+        throw new DraftError('Модуль не може залежати сам від себе');
+      }
       const isBack = (item: Operation): boolean => isLink(item, 'remove-link', from, to);
-      return operations.some(isBack) ? without(isBack) : [...operations, operation];
+      if (operations.some(isBack)) {
+        // With the whole folder back, links to its elements may be there already.
+        return rebaseOperations(base, without(isBack), layers).operations;
+      }
+      if (isUsed(from, to)) throw new DraftError(`Звʼязок ${from} → ${to} уже є`);
+      return [...operations, operation];
     }
     case 'remove-link': {
       const { from, to } = operation;
-      if (!links.has(linkKey(from, to))) throw new DraftError(`Звʼязку ${from} → ${to} немає`);
-      const isPlanned = (item: Operation): boolean => isLink(item, 'add-link', from, to);
-      return operations.some(isPlanned) ? without(isPlanned) : [...operations, operation];
+      if (!isUsed(from, to)) throw new DraftError(`Звʼязку ${from} → ${to} немає`);
+      // Without the folder there are no links to its elements either.
+      const rest = without(
+        (item) =>
+          isLink(item, 'add-link', from, to) ||
+          ((item.type === 'add-link' || item.type === 'remove-link') &&
+            item.from === from &&
+            isInside(item.to, to)),
+      );
+      if (elements.has(to)) return rest.length < operations.length ? rest : [...rest, operation];
+      const left = indexModules(applyOperations(base, rest, layers).graph, layers).links;
+      return left.has(linkKey(from, to)) ? [...rest, operation] : rest;
     }
     case 'describe': {
       const { module, about: text } = operation;
@@ -305,14 +369,16 @@ export function evaluateDraft(
 }
 
 /**
- * Tells which rules a new link between two modules would break. Made for asking about many links
- * in a row, so it works on modules only.
+ * Tells which rules a new link would break. Made for asking about many links in a row, so it works
+ * on modules only: rules look at the folder of an element, not at the element.
  */
 export function createLinkCheck(
   graph: Graph,
   { layers, rules }: Pick<DraftRules, 'layers' | 'rules'>,
 ): (from: string, to: string) => string[] {
-  const { modules } = indexModules(graph, layers);
+  const index = indexModules(graph, layers);
+  const { modules } = index;
+  const { folderOf } = indexElements(graph, index);
   const nodes = graph.nodes.filter((node) => node.kind !== 'file');
   const ids = new Set(nodes.map((node) => node.id));
   const links = graph.rollups.modules.filter((edge) => ids.has(edge.from) && ids.has(edge.to));
@@ -320,7 +386,7 @@ export function createLinkCheck(
   const otherRules = rules.filter((rule) => rule.type !== 'module-cycles');
 
   return (from, to) => {
-    const [source, target] = [modules.get(from), modules.get(to)];
+    const [source, target] = [modules.get(from), modules.get(folderOf(to) ?? to)];
     if (!source || !target) return [];
     const edge: Edge = {
       ...{ from: source.id, to: target.id, imports: 1, typeImports: 0, dynamicImports: 0 },

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { linkKey } from './modules.js';
+import { linkKey, type ModuleIndex } from './modules.js';
 import { compare } from './order.js';
 import { ancestry } from './rollup.js';
 import {
@@ -175,6 +175,37 @@ export function keepElements(
       const ends = [place(from), place(to)] as const;
       return ends.every((id) => known.has(id) && !isGone(id)) && !isCut(...ends);
     }),
+  };
+}
+
+/** Elements under the names that people use, `shared/ui/Button`, and what modules take from them. */
+export function indexElements(
+  { elements, elementLinks }: Pick<Graph, 'elements' | 'elementLinks'>,
+  { prefix, nameOf }: Pick<ModuleIndex, 'prefix' | 'nameOf'>,
+) {
+  const byName = new Map<string, SharedElement>();
+  const names = new Map<string, string>();
+  const owners = new Map<string, string>();
+  for (const element of elements) {
+    const name = element.path.slice(prefix.length);
+    byName.set(name, element);
+    names.set(element.id, name);
+    owners.set(element.id, element.parent);
+  }
+  const uses = new Map<string, { from: string; to: string }>();
+  for (const link of elementLinks) {
+    const from = nameOf(owners.get(link.from) ?? link.from);
+    const to = names.get(link.to);
+    if (from === null || to === undefined || from === nameOf(owners.get(link.to) ?? '')) continue;
+    uses.set(linkKey(from, to), { from, to });
+  }
+  return {
+    elements: byName as ReadonlyMap<string, SharedElement>,
+    /** Links from other modules by `linkKey` of names. */
+    uses: uses as ReadonlyMap<string, { from: string; to: string }>,
+    /** The module that holds an element with this name; undefined when there is none. */
+    folderOf: (name: string): string | undefined =>
+      nameOf(byName.get(name)?.parent ?? '') ?? undefined,
   };
 }
 

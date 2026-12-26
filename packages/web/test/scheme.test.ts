@@ -28,7 +28,7 @@ const link = (from: string, to: string, change: Partial<SchemeLink> = {}): Schem
   ...change,
 });
 const column = (id: string, items: SchemeItem[]) => ({
-  ...{ id, label: id, count: items.length, canSelect: true, items },
+  ...{ id, label: id, count: items.length, canSelect: true, canAdd: false, items },
 });
 const many = (prefix: string, count: number): SchemeItem[] =>
   Array.from({ length: count }, (_, index) => item(`${prefix}${index}`));
@@ -194,5 +194,16 @@ describe('look of the scheme', () => {
     expect([...items].filter(([, look]) => !look.isShown)).toEqual([]);
     const { items: kept } = lookAtScheme(model, { ...usual, onlyChanged: true });
     expect([...kept.values()].some((look) => look.isShown)).toBe(false);
+  });
+
+  it('keeps cards in place while new links are drawn, and keeps empty columns', () => {
+    const drawn = { ...model, links: [...model.links, link('p3', 'f0', { status: 'added' })] };
+    const order = (of: SchemeModel) =>
+      arrangeScheme(of, { isCalm: true }).map(({ lanes }) => lanes.map((lane) => lane.map(({ id }) => id)));
+    expect(order(drawn)).toEqual(order(model));
+    const empty = { ...model, columns: [...model.columns, column('empty', [])] };
+    const { boxes, columns } = placeScheme(arrangeScheme(empty), { cards: 2, columns: 2, descriptions: true });
+    expect(columns.at(-1)?.width).toBeGreaterThan(0);
+    expect([...boxes.values()].every(({ x, y }) => Number.isFinite(x + y))).toBe(true);
   });
 });

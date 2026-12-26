@@ -29,6 +29,7 @@ export function indexModules(graph: Pick<Graph, 'nodes' | 'edges' | 'project'>, 
 
   /** Null outside of all layers. */
   const nameOf = (id: string): string | null => {
+    if (!nodes.has(id)) return null;
     let name = names.get(id);
     if (name === undefined) {
       const layer = ancestry(nodes, id)[0];

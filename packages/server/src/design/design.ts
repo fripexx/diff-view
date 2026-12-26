@@ -17,6 +17,7 @@ import {
   createLinkCheck,
   DraftError,
   evaluateDraft,
+  indexElements,
   indexModules,
   linkKey,
   rebaseOperations,
@@ -272,11 +273,13 @@ export function createDesign(path: string, { base: ref, cacheFolder, openCommit 
       );
     },
 
-    /** Modules that `module` does not use yet. It may be only an idea: `features/new`. */
+    /** What `module` does not use yet: modules and elements of the shared layer. It may be only an idea: `features/new`. */
     targets(module: string): LinkTarget[] {
       const { graph, config, operations } = view();
       const { layers } = config.preset;
-      const known = indexModules(applyOperations(graph, operations, layers).graph, layers);
+      const now = applyOperations(graph, operations, layers).graph;
+      const known = indexModules(now, layers);
+      const { elements, uses } = indexElements(now, known);
       const all = known.modules.has(module)
         ? operations
         : addOperation(graph, operations, { type: 'add-module', module }, layers);
@@ -285,8 +288,12 @@ export function createDesign(path: string, { base: ref, cacheFolder, openCommit 
       const titles = new Map(config.rules.map((rule) => [rule.id, rule.title]));
       const rank = (target: string): number =>
         layers.findIndex((layer) => layer.name === target.split('/')[0]);
-      return [...known.modules.keys()]
-        .filter((target) => target !== module && !known.links.has(linkKey(module, target)))
+      return [...known.modules.keys(), ...elements.keys()]
+        .filter((target) => {
+          const key = linkKey(module, target);
+          const isOwn = target === module || target.startsWith(`${module}/`);
+          return !isOwn && !known.links.has(key) && !uses.has(key);
+        })
         .sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))
         .map((target) => ({
           module: target,

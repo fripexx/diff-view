@@ -279,7 +279,14 @@ function collectElementLinks(
   for (const link of moduleLinks) {
     if (!shared.has(link.from) && !shared.has(link.to)) continue;
     const problems = link.problems.filter((problem) => !told.has(problem));
-    if (problems.length > 0) blame(link.from, link.to, { ...link, problems });
+    if (problems.length === 0) continue;
+    // A planned link has no files, but it may name the element.
+    const planned = [...links.values()].filter(
+      ({ from, to, status }) =>
+        from === link.from && status === 'added' && elements.get(to)?.module === link.to,
+    );
+    if (planned.length === 0) blame(link.from, link.to, { ...link, problems });
+    for (const { from, to } of planned) blame(from, to, { ...link, problems });
   }
   return [...links.values()];
 }

@@ -45,6 +45,8 @@ export interface SchemeColumn {
   label: string;
   count: number;
   canSelect: boolean;
+  /** A new card may be added here. */
+  canAdd: boolean;
   items: SchemeItem[];
 }
 

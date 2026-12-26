@@ -1,23 +1,33 @@
 import { useState } from 'react';
 import { aboutOf } from '@/entities/design';
-import { StatusMark, type Project, type ProjectModule } from '@/entities/review';
+import { StatusMark, type Project, type ProjectLink, type ProjectModule } from '@/entities/review';
 import { editDraft, useDraft } from '../model/store';
 import { TargetSelect, useTargets } from './TargetSelect';
 
-function Description({ module, text }: { module: string; text: string }) {
+interface DescriptionProps {
+  module: string;
+  /** What the draft says. */
+  text: string;
+  /** What README says; editing starts from it. */
+  readme: string;
+}
+
+function Description({ module, text, readme }: DescriptionProps) {
   const [draft, setDraft] = useState<string | null>(null);
   if (draft === null) {
     return (
       <>
         {text !== '' && <p>{text}</p>}
-        <button className="btn flush" onClick={() => setDraft(text)}>
-          {text === '' ? 'Додати опис' : 'Змінити опис'}
+        <button className="btn flush" onClick={() => setDraft(text || readme)}>
+          {text === '' && readme === '' ? 'Додати опис' : 'Змінити опис'}
         </button>
       </>
     );
   }
   const save = async (): Promise<void> => {
-    if (await editDraft.apply({ type: 'describe', module, about: draft.trim() })) setDraft(null);
+    const about = draft.trim();
+    const isSame = about === (text || readme);
+    if (isSame || (await editDraft.apply({ type: 'describe', module, about }))) setDraft(null);
   };
   return (
     <form
@@ -59,22 +69,29 @@ export function ModuleEditor({ project, module }: { project: Project; module: Pr
       </button>
     );
   }
-  const links = project.moduleLinks.filter(
-    (link) => link.from === module.id && link.status !== 'removed',
-  );
+  const isOwn = (link: ProjectLink): boolean =>
+    link.from === module.id && link.status !== 'removed';
+  const exact = project.elementLinks.filter((link) => isOwn(link) && project.elements.has(link.to));
+  const unfolded = new Set(exact.map((link) => project.elements.get(link.to)?.module));
+  // Links to elements say more than one link to their folder.
+  const links = [
+    ...project.moduleLinks.filter((link) => isOwn(link) && !unfolded.has(link.to)),
+    ...exact,
+  ];
   return (
     <>
       <Description
         key={module.id}
         module={module.short}
         text={aboutOf(draft?.operations ?? [], module.short)}
+        readme={module.description?.source === 'draft' ? '' : (module.description?.text ?? '')}
       />
       <button
         className="go"
         disabled={linking !== null}
         onClick={() => editDraft.startLinking(module.id)}
       >
-        Провести звʼязок у дереві
+        Провести звʼязок
       </button>
       <button
         className="go danger"
@@ -96,7 +113,7 @@ export function ModuleEditor({ project, module }: { project: Project; module: Pr
         />
       </div>
       {links.map((link) => {
-        const to = project.modules.get(link.to)?.short ?? '';
+        const to = (project.modules.get(link.to) ?? project.elements.get(link.to))?.short ?? '';
         return (
           <div className="op" key={link.id} title={link.problems.map((item) => item.why).join(' ')}>
             <StatusMark

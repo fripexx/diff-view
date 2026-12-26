@@ -27,6 +27,8 @@ interface DraftState {
   form: NewModule | null;
   /** Module id whose new link waits for its other end. */
   linking: string | null;
+  /** What the pointer is over while a link waits for its other end, by name. */
+  aim: string | null;
   /** Plan that is open in the panel. */
   plan: PlanData | null;
   error: string | null;
@@ -38,6 +40,7 @@ export const useDraft = create<DraftState>(() => ({
   library: { plans: [], presets: [] },
   form: null,
   linking: null,
+  aim: null,
   plan: null,
   error: null,
 }));
@@ -75,7 +78,9 @@ const loadPlans = async (): Promise<void> => set({ library: await fetchPlans() }
 export const findDraftModule = (name: string): string | null =>
   [...(get().project?.modules.values() ?? [])].find((module) => module.short === name)?.id ?? null;
 
-const nameOf = (id: string): string | null => get().project?.modules.get(id)?.short ?? null;
+/** Name of a module or of an element of the shared layer. */
+const nameOf = (id: string): string | null =>
+  (get().project?.modules.get(id) ?? get().project?.elements.get(id))?.short ?? null;
 
 export const editDraft = {
   /** Shows the draft and follows its changes until the returned function is called. */
@@ -110,12 +115,13 @@ export const editDraft = {
   },
   stopAdding: (): void => set({ form: null }),
 
-  startLinking: (id: string): void => set({ linking: id, error: null }),
-  stopLinking: (): void => set({ linking: null }),
+  startLinking: (id: string): void => set({ linking: id, aim: null, error: null }),
+  stopLinking: (): void => set({ linking: null, aim: null }),
+  aimAt: (id: string | null): void => set({ aim: id === null ? null : nameOf(id) }),
   /** The second click: `id` is what the module will use. */
   async finishLinking(id: string): Promise<void> {
     const { linking } = get();
-    set({ linking: null });
+    set({ linking: null, aim: null });
     const [from, to] = [nameOf(linking ?? ''), nameOf(id)];
     if (from !== null && to !== null) await editDraft.apply({ type: 'add-link', from, to });
   },

@@ -85,7 +85,9 @@ describe('review', () => {
     expect(steps.map((step) => step.subject)).toEqual(data.commits.map((item) => item.subject));
     const last = Object.entries(steps.at(-1)?.nodes ?? {}).map(([id, node]) => [id, node.status]);
     expect(Object.fromEntries(last)).toEqual(
-      Object.fromEntries(data.review.diff.nodes.map((node) => [node.id, node.status])),
+      Object.fromEntries(
+        [...data.review.diff.nodes, ...data.review.diff.elements].map(({ id, status }) => [id, status]),
+      ),
     );
   });
 });
