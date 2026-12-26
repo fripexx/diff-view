@@ -1,4 +1,5 @@
 import { StatusMark, type Project, type ProjectLink, type ProjectModule } from '@/entities/review';
+import { ModuleEditor } from '@/features/edit-draft';
 import { explore, useExplore } from '@/features/explore';
 import { classNames, inImports, number, signed } from '@/shared/lib';
 import { Icon, Row, Tabs } from '@/shared/ui';
@@ -142,23 +143,11 @@ function About({ project, module }: { project: Project; module: ProjectModule })
   );
 }
 
-export function ModuleCard({ project, module }: { project: Project; module: ProjectModule }) {
+function Details({ project, module }: { project: Project; module: ProjectModule }) {
   const moduleTab = useExplore((state) => state.moduleTab);
-  const isHere = useExplore(
-    ({ place }) => place.kind === 'module' && place.id === module.id,
-  );
   const links = project.moduleLinks.filter(({ from, to }) => from === module.id || to === module.id);
   return (
     <>
-      <h1 className="mono">{module.short}</h1>
-      <p className={classNames(module.status === null ? 'soft' : `t-${module.status}`)}>
-        {describe(module)}
-      </p>
-      {!isHere && (
-        <button className="go" onClick={() => explore.enter(module.id)}>
-          Зайти всередину в 3D-дереві
-        </button>
-      )}
       <Tabs
         label="Розділи модуля"
         className="ft"
@@ -182,6 +171,34 @@ export function ModuleCard({ project, module }: { project: Project; module: Proj
       )}
       {moduleTab === 'links' && <Links project={project} module={module} />}
       {moduleTab === 'about' && <About project={project} module={module} />}
+    </>
+  );
+}
+
+const describeInDraft = ({ status, before, after }: ProjectModule): string => {
+  if (before + after === 0) return 'Запланований модуль. Коду ще немає, тому висота блока умовна.';
+  return status === 'removed' ? 'Модуль прибрано в чернетці' : 'Модуль уже є в проєкті';
+};
+
+export function ModuleCard({ project, module }: { project: Project; module: ProjectModule }) {
+  const isDesign = useExplore((state) => state.mode === 'design');
+  const isHere = useExplore(
+    ({ place }) => place.kind === 'module' && place.id === module.id,
+  );
+  const hasCode = module.before + module.after > 0;
+  return (
+    <>
+      <h1 className="mono">{module.short}</h1>
+      <p className={classNames(module.status === null ? 'soft' : `t-${module.status}`)}>
+        {isDesign ? describeInDraft(module) : describe(module)}
+      </p>
+      {isDesign && <ModuleEditor project={project} module={module} />}
+      {!isHere && hasCode && (
+        <button className="go" onClick={() => explore.enter(module.id)}>
+          Зайти всередину в 3D-дереві
+        </button>
+      )}
+      {(hasCode || !isDesign) && <Details project={project} module={module} />}
     </>
   );
 }

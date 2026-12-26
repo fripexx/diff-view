@@ -24,13 +24,34 @@ export interface Level {
 const inModules = (count: number): string => plural(count, 'модуль', 'модулі', 'модулів');
 const inFiles = (count: number): string => plural(count, 'файл', 'файли', 'файлів');
 
+/** Nominal sizes of what has no code yet, so that a planned block can be seen. */
+const PLANNED_PARTS: Record<string, Record<string, number>> = {
+  pages: { ui: 180, model: 80 },
+  widgets: { ui: 180, model: 80 },
+  features: { ui: 110, model: 110, api: 60 },
+  entities: { model: 130, api: 80 },
+};
+
+function plannedSlabs({ id, layer, status }: ProjectModule): SceneBlock['slabs'] {
+  const parts = PLANNED_PARTS[layer.split(/[:/]/).at(-1) ?? ''] ?? { code: 160 };
+  return Object.entries(parts).map(([name, lines]) => ({
+    id: `planned:${id}/${name}`,
+    before: status === 'added' ? 0 : lines,
+    after: status === 'removed' ? 0 : lines,
+    status,
+  }));
+}
+
 const moduleBlock = (
   module: ProjectModule,
   floor: string,
   label = module.name,
 ): SceneBlock => ({
   ...{ id: module.id, label, floor },
-  slabs: module.parts.map(({ id, before, after, status }) => ({ id, before, after, status })),
+  slabs:
+    module.before + module.after === 0
+      ? plannedSlabs(module)
+      : module.parts.map(({ id, before, after, status }) => ({ id, before, after, status })),
   status: module.status,
   movedFrom: null,
   ghost: false,

@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
-import { explore, useExplore, type Place } from '@/features/explore';
-import { BranchPicker, useReview } from '@/features/open-review';
+import type { Project } from '@/entities/review';
+import { explore, useExplore, type Mode as ModeId, type Place } from '@/features/explore';
+import { BranchPicker } from '@/features/open-review';
 import { ThemeButton } from '@/features/switch-theme';
 import { Icon, type IconName } from '@/shared/ui';
 
@@ -15,9 +16,8 @@ function Logo() {
   );
 }
 
-function Path() {
+function Path({ project }: { project: Project | null }) {
   const place = useExplore((state) => state.place);
-  const project = useReview((state) => state.project);
   const module = place.kind === 'module' ? project?.modules.get(place.id) : undefined;
   const layerId = place.kind === 'layer' ? place.id : module?.layer;
   const layer = project?.layers.find(({ id }) => id === layerId);
@@ -47,6 +47,7 @@ function Path() {
 }
 
 interface Mode {
+  id: ModeId | null;
   title: string;
   icon: IconName;
   /** Why it cannot be opened. */
@@ -54,29 +55,40 @@ interface Mode {
 }
 
 const MODES: Mode[] = [
-  { title: 'Проєктування', icon: 'pencil', missing: 'Буде на наступному етапі' },
-  { title: 'Ревʼю', icon: 'git-pull-request' },
-  { title: 'Огляд', icon: 'telescope', missing: 'Ще немає: потрібна історія версій' },
+  { id: 'design', title: 'Проєктування', icon: 'pencil' },
+  { id: 'review', title: 'Ревʼю', icon: 'git-pull-request' },
+  {
+    ...{ id: null, title: 'Огляд', icon: 'telescope' },
+    missing: 'Ще немає: потрібна історія версій',
+  },
 ];
 
-export function TopBar() {
+export function TopBar({ project }: { project: Project | null }) {
+  const mode = useExplore((state) => state.mode);
   return (
     <>
       <header>
         <Logo />
-        <Path />
+        <Path project={project} />
         <span className="pr">
-          <BranchPicker side="base" /> ← <BranchPicker side="head" />
+          {mode === 'review' ? (
+            <>
+              <BranchPicker side="base" /> ← <BranchPicker side="head" />
+            </>
+          ) : (
+            'чернетка'
+          )}
         </span>
         <ThemeButton />
       </header>
       <nav className="tabs" id="mode" aria-label="Режим">
-        {MODES.map(({ title, icon, missing }) => (
+        {MODES.map(({ id, title, icon, missing }) => (
           <button
             key={title}
-            aria-current={missing === undefined ? 'page' : undefined}
-            disabled={missing !== undefined}
+            aria-current={id === mode ? 'page' : undefined}
+            disabled={id === null}
             title={missing}
+            onClick={() => id !== null && explore.setMode(id)}
           >
             <Icon name={icon} />
             {title}

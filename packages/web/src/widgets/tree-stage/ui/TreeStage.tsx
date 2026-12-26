@@ -1,16 +1,21 @@
 import { useEffect, useRef } from 'react';
+import type { Project } from '@/entities/review';
+import { LinkHint } from '@/features/edit-draft';
 import { explore, useExplore } from '@/features/explore';
-import { useReview } from '@/features/open-review';
 import type { SceneHandle } from '@/shared/scene';
 import { Icon } from '@/shared/ui';
 import { useScene } from '../model/useScene';
 import { TimeBar } from './TimeBar';
 import { Toolbar } from './Toolbar';
 
-function GoToButton({ getScene }: { getScene: () => SceneHandle | null }) {
+interface GoToButtonProps {
+  project: Project | null;
+  getScene: () => SceneHandle | null;
+}
+
+function GoToButton({ project, getScene }: GoToButtonProps) {
   const offer = useExplore((state) => state.offer);
   const place = useExplore((state) => state.place);
-  const project = useReview((state) => state.project);
   const button = useRef<HTMLButtonElement>(null);
 
   // React listens to wheels passively, and this one has to stop the page from scrolling.
@@ -45,11 +50,17 @@ function GoToButton({ getScene }: { getScene: () => SceneHandle | null }) {
   );
 }
 
-export function TreeStage() {
+interface TreeStageProps {
+  project: Project | null;
+  isLoading: boolean;
+  error: string | null;
+}
+
+export function TreeStage({ project, isLoading, error }: TreeStageProps) {
   const stage = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
-  const { scene, hasFailed } = useScene(stage, labels);
-  const { project, isLoading, error } = useReview();
+  const { scene, hasFailed } = useScene(stage, labels, project);
+  const isDesign = useExplore((state) => state.mode === 'design');
 
   const showAll = (): void => {
     const { isFlat } = useExplore.getState();
@@ -76,7 +87,8 @@ export function TreeStage() {
             {error ?? 'Порівнюю гілки…'}
           </div>
         )}
-        <GoToButton getScene={() => scene.current} />
+        {isDesign && <LinkHint />}
+        <GoToButton project={project} getScene={() => scene.current} />
         <div className="cam" role="group" aria-label="Камера">
           <button title="Наблизити" aria-label="Наблизити" onClick={() => scene.current?.zoom(0.7)}>
             <Icon name="plus" />
@@ -93,7 +105,7 @@ export function TreeStage() {
           </button>
         </div>
       </div>
-      <TimeBar />
+      {!isDesign && <TimeBar />}
     </main>
   );
 }

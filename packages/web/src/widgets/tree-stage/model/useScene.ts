@@ -7,6 +7,7 @@ import {
   type Project,
 } from '@/entities/review';
 import { explore, useExplore, type ExploreState } from '@/features/explore';
+import { editDraft, useDraft } from '@/features/edit-draft';
 import { useReview } from '@/features/open-review';
 import { createScene, linearTimeline, type SceneHandle, type SceneState } from '@/shared/scene';
 
@@ -17,7 +18,7 @@ function toSceneState(state: ExploreState, level: Level | null): SceneState {
   const isFound = (id: string, label: string): boolean =>
     `${id.replace(/^\w+:/, '')} ${label}`.toLowerCase().includes(query);
   return {
-    time: state.time,
+    time: state.mode === 'design' ? 1 : state.time,
     flat: state.isFlat,
     selected: query === '' ? state.selected : null,
     found:
@@ -32,38 +33,48 @@ function toSceneState(state: ExploreState, level: Level | null): SceneState {
     onlyChanged: state.onlyChanged,
     spread: state.spread,
     rise: state.rise,
-    linking: false,
+    linking: useDraft.getState().linking !== null,
   };
 }
 
-const levelOf = (project: Project | null, module: string | null): Level | null => {
+const levelOf = (project: Project | null, module: string | null, canAdd: boolean): Level | null => {
   if (!project) return null;
   return module !== null && project.modules.has(module)
     ? moduleLevel(project, module)
-    : applicationLevel(project);
+    : applicationLevel(project, { canAdd });
 };
 
 /** Ties the scene, which is not a React thing, to the state of the screen. */
 export function useScene(
   stage: RefObject<HTMLDivElement | null>,
   labels: RefObject<HTMLDivElement | null>,
+  project: Project | null,
 ) {
-  const project = useReview((state) => state.project);
-  const steps = useReview((state) => state.steps);
+  const isDesign = useExplore((state) => state.mode === 'design');
+  const reviewSteps = useReview((state) => state.steps);
+  const steps = isDesign ? null : reviewSteps;
   const place = useExplore((state) => state.place);
   const module = place.kind === 'module' ? place.id : null;
   const layer = place.kind === 'layer' ? place.id : null;
-  const level = useMemo(() => levelOf(project, module), [project, module]);
+  const level = useMemo(
+    () => levelOf(project, module, isDesign),
+    [project, module, isDesign],
+  );
 
   const scene = useRef<SceneHandle | null>(null);
   const current = useRef<Level | null>(null);
-  const previous = useRef<{ module: string | null; layer: string | null }>({ module, layer });
+  const previous = useRef<{ module: string | null; layer: string | null; isDesign: boolean | null }>(
+    { module, layer, isDesign: null },
+  );
   const [hasFailed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!stage.current || !labels.current) return undefined;
-    const pick = (id: string | null): void =>
-      explore.select(id === null ? null : (current.current?.ghosts.get(id) ?? id));
+    const pick = (id: string | null): void => {
+      if (useDraft.getState().linking === null) {
+        explore.select(id === null ? null : (current.current?.ghosts.get(id) ?? id));
+      } else if (id !== null) void editDraft.finishLinking(id);
+    };
     let handle: SceneHandle;
     try {
       handle = createScene({
@@ -74,7 +85,12 @@ export function useScene(
           onPick: pick,
           onEnter: explore.enter,
           onFloor: (id) => explore.goTo({ kind: 'layer', id }),
-          onAdd: () => {},
+          onAdd: (id) => {
+            const layer = id.split(/[:/]/).at(-1) ?? id;
+            explore.goTo({ kind: 'application' });
+            useExplore.setState({ tab: 'summary', isPanelOpen: true });
+            editDraft.startAdding(layer);
+          },
           onOffer: (offer) => useExplore.setState({ offer }),
           onTurn: () => useExplore.setState({ angle: null }),
         },
@@ -94,8 +110,13 @@ export function useScene(
         handle.dive(id, () => explore.goTo({ kind: 'module', id }));
       }
     });
+    const stopLinking = useDraft.subscribe((state, before) => {
+      if (state.linking === before.linking) return;
+      handle.setState(toSceneState(useExplore.getState(), current.current));
+    });
     return () => {
       stop();
+      stopLinking();
       handle.dispose();
       scene.current = null;
     };
@@ -105,10 +126,15 @@ export function useScene(
     if (!scene.current || !level) return;
     current.current = level;
     scene.current.setState(toSceneState(useExplore.getState(), level));
-    scene.current.setModel(level.scene, { from: previous.current.module });
-    previous.current.module = module;
+    // A step of a draft changes the tree on the spot; other levels are flown to.
+    const isSamePlace = previous.current.isDesign && isDesign && previous.current.module === module;
+    scene.current.setModel(level.scene, {
+      from: previous.current.module,
+      keepCamera: isSamePlace === true,
+    });
+    previous.current = { ...previous.current, module, isDesign };
     // Another module means another level, so `module` changes together with it.
-  }, [level, module]);
+  }, [level, module, isDesign]);
 
   useEffect(() => {
     if (!project || !level) return;

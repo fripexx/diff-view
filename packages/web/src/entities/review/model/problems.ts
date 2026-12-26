@@ -33,13 +33,15 @@ function explain(violation: Violation, title: string): string {
   const to = layerName(violation.to);
   switch (violation.rule) {
     case 'layer-direction':
-      return `Імпорт іде вгору: ${from} не може залежати від ${to}. Передайте потрібне згори через props або параметри.`;
+      return `Залежність іде вгору: ${from} не може залежати від ${to}. Передайте потрібне згори через props або параметри.`;
     case 'slice-isolation':
-      return `Імпорт між слайсами одного шару ${from}. Зʼєднайте їх у вищому шарі або винесіть спільне в нижчий.`;
+      return `Залежність між модулями одного шару ${from}. Зʼєднайте їх у вищому шарі або винесіть спільне в нижчий.`;
     case 'public-api':
       return 'Імпорт повз index слайса. Додайте потрібне до його index і беріть звідти.';
     case 'shared-public-api':
       return `Імпорт повз index у ${to}. Беріть потрібне через найближчий index.`;
+    case 'removed-module':
+      return 'Модуль прибрано в чернетці, але його ще використовують. Приберіть і цей звʼязок.';
     default:
       return title;
   }

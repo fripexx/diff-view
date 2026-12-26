@@ -1,13 +1,15 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { Project } from '@/entities/review';
+import { editDraft, useDraft } from '@/features/edit-draft';
 import { explore, useExplore, type PanelTab } from '@/features/explore';
-import { useReview } from '@/features/open-review';
 import { PanelGrip } from '@/features/resize-panel';
 import { Icon, Tabs } from '@/shared/ui';
 import { Directories } from './Directories';
+import { DraftPanel } from './DraftPanel';
 import { FileCard } from './FileCard';
 import { LayerCard } from './LayerCard';
 import { ModuleCard } from './ModuleCard';
+import { PlanView } from './PlanView';
 import { ProblemsTab } from './Problems';
 import { SearchResults } from './SearchResults';
 import { Summary } from './Summary';
@@ -22,7 +24,9 @@ function Back({ title, onClick }: { title: string; onClick: () => void }) {
 }
 
 function Content({ project }: { project: Project }) {
-  const { place, selected, isPeeking, file, tab, query } = useExplore();
+  const { place, selected, isPeeking, file, tab, query, mode } = useExplore();
+  const plan = useDraft((state) => state.plan);
+  const isDesign = mode === 'design';
   const layer = place.kind === 'layer' ? project.layers.find(({ id }) => id === place.id) : null;
   const here = place.kind === 'module' ? project.modules.get(place.id) : null;
 
@@ -60,7 +64,7 @@ function Content({ project }: { project: Project }) {
 
   const module = project.modules.get(selected ?? '');
   if (module && !(isPeeking && !layer && !here)) {
-    const tabs = { summary: 'До підсумку', problems: 'До порушень', files: 'До директорій' };
+    const tabs = { summary: isDesign ? 'До чернетки' : 'До підсумку', problems: isDesign ? 'До чернетки' : 'До порушень', files: 'До директорій' };
     const title = here ? `До модуля ${here.name}` : layer ? `До шару ${layer.name}` : tabs[tab];
     return (
       <>
@@ -78,8 +82,9 @@ function Content({ project }: { project: Project }) {
       </>
     );
   }
-  if (tab === 'problems') return <ProblemsTab project={project} />;
-  return tab === 'files' ? <Directories project={project} /> : <Summary project={project} />;
+  if (tab === 'files') return <Directories project={project} />;
+  if (isDesign) return plan ? <PlanView plan={plan} /> : <DraftPanel project={project} />;
+  return tab === 'problems' ? <ProblemsTab project={project} /> : <Summary project={project} />;
 }
 
 /** Scrolls to the top for another question, and returns to the same place on the way back. */
@@ -98,10 +103,14 @@ function useScrollMemory(key: string) {
   return element;
 }
 
-export function SidePanel() {
-  const { place, selected, isPeeking, file, tab, query } = useExplore();
-  const project = useReview((state) => state.project);
-  const error = useReview((state) => state.error);
+interface SidePanelProps {
+  project: Project | null;
+  error: string | null;
+}
+
+export function SidePanel({ project, error }: SidePanelProps) {
+  const { place, selected, isPeeking, file, tab, query, mode } = useExplore();
+  const changes = useDraft((state) => state.draft?.operations.length ?? 0);
   const field = useRef<HTMLInputElement>(null);
   const isRoot =
     query.trim() === '' && (selected === null || isPeeking) && !file && place.kind === 'application';
@@ -122,7 +131,8 @@ export function SidePanel() {
       const isMenuOpen = document.querySelector(':popover-open') !== null;
       if (event.key !== 'Escape' || isMenuOpen) return;
       const state = useExplore.getState();
-      if (state.query !== '') useExplore.setState({ query: '' });
+      if (useDraft.getState().linking !== null) editDraft.stopLinking();
+      else if (state.query !== '') useExplore.setState({ query: '' });
       else if (state.file) explore.closeFile();
       else if (state.selected !== null) explore.select(null);
       else explore.up();
@@ -132,11 +142,15 @@ export function SidePanel() {
   }, []);
 
   const active = project?.problems.filter((problem) => problem.exception === null).length ?? 0;
-  const tabs: { id: PanelTab; title: string; count?: number }[] = [
-    { id: 'summary', title: 'Підсумок' },
-    { id: 'problems', title: 'Порушення', count: active },
-    { id: 'files', title: 'Директорії' },
-  ];
+  const files = { id: 'files' as const, title: 'Директорії' };
+  const tabs: { id: PanelTab; title: string; count?: number }[] =
+    mode === 'design'
+      ? [{ id: 'summary', title: 'Чернетка', count: changes }, files]
+      : [
+          { id: 'summary', title: 'Підсумок' },
+          { id: 'problems', title: 'Порушення', count: active },
+          files,
+        ];
   let content: ReactNode = null;
   if (project) content = <Content project={project} />;
   else if (error !== null) content = <p className="err">{error}</p>;
@@ -163,7 +177,7 @@ export function SidePanel() {
           <Tabs
             label="Розділи панелі"
             tabs={tabs}
-            selected={tab}
+            selected={mode === 'design' && tab === 'problems' ? 'summary' : tab}
             onSelect={(id) => useExplore.setState({ tab: id })}
           />
         </div>

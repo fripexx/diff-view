@@ -4,7 +4,8 @@ import {
   type Project,
   type ProjectLayer,
 } from '@/entities/review';
-import { explore } from '@/features/explore';
+import { editDraft } from '@/features/edit-draft';
+import { explore, useExplore } from '@/features/explore';
 import { pluralWord } from '@/shared/lib';
 import { Row } from '@/shared/ui';
 import { ProblemList } from './Problems';
@@ -19,6 +20,7 @@ const ABOUT: Record<string, string> = {
 };
 
 export function LayerCard({ project, layer }: { project: Project; layer: ProjectLayer }) {
+  const isDesign = useExplore((state) => state.mode === 'design');
   const ids = new Set(layer.modules.map((module) => module.id));
   const problems = project.problems.filter(
     (problem) => problem.exception === null && problem.modules.some((id) => ids.has(id)),
@@ -29,6 +31,18 @@ export function LayerCard({ project, layer }: { project: Project; layer: Project
     <>
       <h1 className="mono">{layer.name}</h1>
       <p className="soft">{ABOUT[layer.name] ?? 'Може залежати лише від шарів нижче.'}</p>
+      {isDesign && !layer.isCore && (
+        <button
+          className="go"
+          onClick={() => {
+            explore.goTo({ kind: 'application' });
+            useExplore.setState({ tab: 'summary' });
+            editDraft.startAdding(layer.name);
+          }}
+        >
+          Додати блок у цей шар
+        </button>
+      )}
       <div className="nums">
         <div>
           <b>{present}</b>

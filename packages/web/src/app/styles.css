@@ -146,3 +146,7 @@ details.more{margin:16px 0 0;border:1px solid var(--line);border-radius:6px}deta
 #hint{padding-right:12px}
 .menu code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @container(max-width:680px){.time .end{display:none}}
+.go.top{margin-top:16px}.btn.wide{width:100%;text-align:center;margin-top:4px}.btn.flush{margin-left:-8px}
+.form.bare{margin:0;padding:0;border:0;background:none}.go .oc{color:inherit}
+.btn.file{display:inline-flex;align-items:center;margin:8px 0 0 -8px;cursor:pointer;position:relative}.btn.file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.btn.file:focus-within{outline:2px solid var(--link)}
+.note code{overflow-wrap:anywhere}

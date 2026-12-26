@@ -5,6 +5,7 @@ import { BranchPicker, useReview } from '@/features/open-review';
 import { inFiles, inLines, number, plural, pluralWord, signed } from '@/shared/lib';
 import type { Status } from '@/shared/scene';
 import { Icon } from '@/shared/ui';
+import { PlanCheck } from './PlanCheck';
 
 const WORDS: [status: Status, one: string, few: string, many: string][] = [
   ['added', 'новий', 'нові', 'нових'],
@@ -206,6 +207,7 @@ export function Summary({ project }: { project: Project }) {
           </div>
         </>
       )}
+      <PlanCheck project={project} />
       <Unseen project={project} />
     </>
   );

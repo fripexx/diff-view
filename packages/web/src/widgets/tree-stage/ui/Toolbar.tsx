@@ -1,3 +1,4 @@
+import { editDraft, UndoButtons, useDraft } from '@/features/edit-draft';
 import { explore, useExplore } from '@/features/explore';
 import type { SceneState, ViewAngle } from '@/shared/scene';
 import { Icon, Popover, Segmented } from '@/shared/ui';
@@ -145,11 +146,38 @@ function ViewMenu() {
 }
 
 /** Everything here changes only the tree, never the panel. */
+function AddButton() {
+  const project = useDraft((state) => state.project);
+  const { place } = useExplore();
+  const add = (): void => {
+    const layers = project?.layers.filter((layer) => !layer.isCore) ?? [];
+    const here = layers.find((layer) => place.kind === 'layer' && layer.id === place.id);
+    const usual = layers.find((layer) => layer.name === 'features') ?? layers[0];
+    const layer = here ?? usual;
+    if (!layer) return;
+    explore.goTo({ kind: 'application' });
+    useExplore.setState({ tab: 'summary', isPanelOpen: true });
+    editDraft.startAdding(layer.name);
+  };
+  return (
+    <button className="b pri keep" onClick={add}>
+      <Icon name="plus" />
+      Додати блок
+    </button>
+  );
+}
+
 export function Toolbar() {
-  const { isFlat, onlyChanged, isPanelOpen } = useExplore();
+  const { isFlat, onlyChanged, isPanelOpen, mode } = useExplore();
   const panelTitle = isPanelOpen ? 'Сховати панель' : 'Показати панель';
   return (
     <div className="tools">
+      {mode === 'design' && (
+        <>
+          <AddButton />
+          <UndoButtons />
+        </>
+      )}
       <LensMenu />
       <button
         className="b"

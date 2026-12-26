@@ -15,7 +15,11 @@ export interface OpenedFile {
   line: number | null;
 }
 
+/** `design` changes a draft, `review` compares branches. */
+export type Mode = 'design' | 'review';
+
 export interface ExploreState {
+  mode: Mode;
   /** What the tree shows; the address of the page follows it. */
   place: Place;
   /** Block of the scene: a module, or a file inside a module. */
@@ -58,7 +62,12 @@ function readGaps(): typeof NORMAL {
   return NORMAL;
 }
 
+function readMode(): Mode {
+  return new URLSearchParams(location.search).get('mode') === 'design' ? 'design' : 'review';
+}
+
 export const useExplore = create<ExploreState>(() => ({
+  mode: readMode(),
   place: { kind: 'application' },
   selected: null,
   isPeeking: false,
@@ -95,6 +104,21 @@ export function parsePlace(hash: string): Place {
 }
 
 export const explore = {
+  /** The mode is in the address too, so it survives a reload. */
+  setMode(mode: Mode): void {
+    if (get().mode === mode) return;
+    const params = new URLSearchParams(location.search);
+    if (mode === 'design') params.set('mode', mode);
+    else params.delete('mode');
+    history.pushState(null, '', `${location.pathname}?${params}`);
+    explore.followMode();
+  },
+
+  followMode(): void {
+    set({ mode: readMode(), lens: 'diff', tab: 'summary', time: 1, isPlaying: false });
+    explore.follow();
+  },
+
   /** Opens a level by changing the address; the state follows in `follow`. */
   goTo(place: Place, select: string | null = null): void {
     pendingSelection = select;
