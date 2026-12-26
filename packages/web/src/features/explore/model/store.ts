@@ -1,0 +1,194 @@
+import { create } from 'zustand';
+import type { Offer, SceneState, ViewAngle } from '@/shared/scene';
+
+export type Place =
+  | { kind: 'application' }
+  | { kind: 'layer'; id: string }
+  | { kind: 'module'; id: string };
+export type PanelTab = 'summary' | 'problems' | 'files';
+export type ModuleTab = 'files' | 'links' | 'about';
+export type FileTab = 'code' | 'diff' | 'info';
+
+export interface OpenedFile {
+  id: string;
+  /** Line of head to show at once. */
+  line: number | null;
+}
+
+export interface ExploreState {
+  /** What the tree shows; the address of the page follows it. */
+  place: Place;
+  /** Block of the scene: a module, or a file inside a module. */
+  selected: string | null;
+  /** The block was chosen by opening a folder, so the panel keeps showing the folders. */
+  isPeeking: boolean;
+  /** Its code is open in the panel. */
+  file: OpenedFile | null;
+  tab: PanelTab;
+  moduleTab: ModuleTab;
+  fileTab: FileTab;
+  openFolders: ReadonlySet<string>;
+  query: string;
+  lens: SceneState['lens'];
+  onlyChanged: boolean;
+  allLinks: boolean;
+  isFlat: boolean;
+  /** Null after the person has turned the tree. */
+  angle: ViewAngle | null;
+  spread: number;
+  rise: number;
+  time: number;
+  isPlaying: boolean;
+  isPanelOpen: boolean;
+  offer: Offer | null;
+  /** Module the camera is diving into before its level opens. */
+  entering: string | null;
+}
+
+const GAPS_KEY = 'archview-gaps';
+const NORMAL = { spread: 1, rise: 1 };
+
+function readGaps(): typeof NORMAL {
+  try {
+    const { spread, rise } = JSON.parse(localStorage.getItem(GAPS_KEY) ?? 'null') as typeof NORMAL;
+    if (spread >= 0.7 && spread <= 2.5 && rise >= 0.9 && rise <= 2.5) return { spread, rise };
+  } catch {
+    // Nothing was saved, or it is broken: the normal distances are fine.
+  }
+  return NORMAL;
+}
+
+export const useExplore = create<ExploreState>(() => ({
+  place: { kind: 'application' },
+  selected: null,
+  isPeeking: false,
+  file: null,
+  tab: 'summary',
+  moduleTab: 'files',
+  fileTab: 'diff',
+  openFolders: new Set(),
+  query: '',
+  lens: 'diff',
+  onlyChanged: false,
+  allLinks: false,
+  isFlat: false,
+  angle: 'normal',
+  ...readGaps(),
+  time: 1,
+  isPlaying: false,
+  isPanelOpen: true,
+  offer: null,
+  entering: null,
+}));
+
+const { setState: set, getState: get } = useExplore;
+
+/** Levels are kept in the hash, so the Back button of the browser works. */
+const toHash = (place: Place): string =>
+  place.kind === 'application' ? '' : place.kind === 'layer' ? place.id : `module:${place.id}`;
+
+export function parsePlace(hash: string): Place {
+  const id = decodeURIComponent(hash.replace(/^#/, ''));
+  if (id.startsWith('layer:')) return { kind: 'layer', id };
+  if (id.startsWith('module:')) return { kind: 'module', id: id.slice('module:'.length) };
+  return { kind: 'application' };
+}
+
+export const explore = {
+  /** Opens a level by changing the address; the state follows in `follow`. */
+  goTo(place: Place, select: string | null = null): void {
+    pendingSelection = select;
+    const next = toHash(place);
+    if (decodeURIComponent(location.hash.replace(/^#/, '')) === next) explore.follow();
+    else location.hash = next;
+  },
+
+  follow(): void {
+    const place = parsePlace(location.hash);
+    set({
+      place,
+      selected: pendingSelection,
+      ...{ isPeeking: false, file: null, query: '', offer: null, entering: null },
+    });
+    pendingSelection = null;
+  },
+
+  /** Opens a module after the camera has come close to its block. */
+  enter(id: string): void {
+    set({ entering: id });
+  },
+
+  up(): void {
+    if (get().place.kind !== 'application') explore.goTo({ kind: 'application' });
+  },
+
+  /** A click on a block or on a row of the panel. */
+  select(id: string | null): void {
+    set({
+      ...{ selected: id, isPeeking: false, file: null, query: '' },
+      ...(id === null ? {} : { isPanelOpen: true }),
+    });
+  },
+
+  /** Opens code in the panel. The block in the tree is `block`. */
+  openFile(id: string, block: string | null, options: { line?: number; tab?: FileTab } = {}): void {
+    set({
+      file: { id, line: options.line ?? null },
+      ...{ selected: block, isPeeking: true, query: '', isPanelOpen: true },
+      ...(options.tab ? { fileTab: options.tab } : {}),
+    });
+  },
+
+  /** Back from the code to where it was opened. */
+  closeFile(): void {
+    set(({ place, selected }) => ({
+      file: null,
+      ...(place.kind === 'module' ? { selected: null, isPeeking: false } : { selected }),
+    }));
+  },
+
+  /** `block` is the module of the folder, when the folder is a module. */
+  toggleFolder(key: string, block: string | null): void {
+    set(({ openFolders, selected }) => {
+      const next = new Set(openFolders);
+      const isOpen = !next.delete(key);
+      if (isOpen) next.add(key);
+      if (block === null) return { openFolders: next };
+      return {
+        openFolders: next,
+        isPeeking: true,
+        selected: isOpen ? block : selected === block ? null : selected,
+      };
+    });
+  },
+
+  setLens(lens: SceneState['lens']): void {
+    set({
+      ...{ lens, selected: null, isPeeking: false, file: null },
+      tab: lens === 'rules' ? 'problems' : 'summary',
+    });
+  },
+
+  setAngle(angle: ViewAngle): void {
+    set({ angle, isFlat: angle === 'flat' });
+  },
+
+  setGaps(gaps: Partial<typeof NORMAL>): void {
+    set(gaps);
+    const { spread, rise } = get();
+    localStorage.setItem(GAPS_KEY, JSON.stringify({ spread, rise }));
+  },
+  resetGaps(): void {
+    explore.setGaps(NORMAL);
+  },
+
+  /** Moves to the next or the previous commit. */
+  step(direction: 1 | -1, count: number): void {
+    const at = get().time * count;
+    const next = direction > 0 ? Math.floor(at + 0.01) + 1 : Math.ceil(at - 0.01) - 1;
+    set({ isPlaying: false, time: Math.min(1, Math.max(0, next / count)) });
+  },
+};
+
+/** Block to select once the level that is being opened is there. */
+let pendingSelection: string | null = null;
