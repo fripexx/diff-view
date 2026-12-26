@@ -8,6 +8,7 @@ const file = (path: string, parent: string | null, loc = 1): FileNode => ({
   parent,
   path,
   loc,
+  hash: path,
 });
 
 const input = (): GraphInput => ({
@@ -62,7 +63,7 @@ describe('buildGraph', () => {
 describe('parseGraph', () => {
   it('rejects another version and unknown fields', () => {
     const graph = buildGraph(input());
-    expect(() => parseGraph({ ...graph, version: 2 })).toThrow();
+    expect(() => parseGraph({ ...graph, version: 1 })).toThrow();
     expect(() => parseGraph({ ...graph, extra: true })).toThrow();
   });
 

@@ -1,4 +1,5 @@
-import { ancestry, compare, rollUp, toEdges, type FileImport } from './rollup.js';
+import { compare } from './order.js';
+import { ancestry, rollUp, toEdges, type FileImport } from './rollup.js';
 import {
   GRAPH_VERSION,
   parseGraph,

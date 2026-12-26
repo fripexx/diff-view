@@ -1,3 +1,4 @@
+import { compare } from './order.js';
 import type { Edge, GraphNode } from './schema.js';
 
 export interface FileImport {
@@ -7,9 +8,7 @@ export interface FileImport {
   dynamic: boolean;
 }
 
-export type RollupLevel = 'layer' | 'module';
-
-export const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+export type RollupLevel = 'layer' | 'module' | 'segment';
 
 /** The node itself and its containers, outermost first. */
 export function ancestry(nodes: ReadonlyMap<string, GraphNode>, id: string): GraphNode[] {
@@ -28,14 +27,17 @@ export function ancestry(nodes: ReadonlyMap<string, GraphNode>, id: string): Gra
 /**
  * The node that stands for `id` at a level. A module is the container directly below the
  * outermost one: a slice, or a segment where a layer has no slices. A file that has no such
- * container is represented by the closest thing above it, at worst by itself.
+ * container is represented by the closest thing above it, at worst by itself. At the segment
+ * level that closest container is always the answer.
  */
 export function representative(
   nodes: ReadonlyMap<string, GraphNode>,
   id: string,
   level: RollupLevel,
 ): string {
-  const [outermost, second] = ancestry(nodes, id);
+  const chain = ancestry(nodes, id);
+  if (level === 'segment') return chain.findLast((node) => node.kind !== 'file')?.id ?? id;
+  const [outermost, second] = chain;
   if (level === 'module' && second && second.kind !== 'file') return second.id;
   return outermost?.id ?? id;
 }

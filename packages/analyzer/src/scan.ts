@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
@@ -54,22 +55,39 @@ function findVariants(files: string[]): Map<string, Variant> {
   return variants;
 }
 
-function projectName(root: string): string {
+const hashOf = (source: string): string =>
+  createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
+
+export interface ScanOptions {
+  preset?: ArchitecturePreset;
+  /** Used when package.json has no name; the folder name by default. */
+  fallbackName?: string;
+  /** Take exclusions from this folder instead, to compare two versions by the same rules. */
+  exclusionsFrom?: string;
+}
+
+function projectName(root: string, fallback: string): string {
   try {
     const name = readJsonObject(join(root, 'package.json'))?.['name'];
     if (typeof name === 'string' && name !== '') return name;
   } catch {
     // The walk has already reported the broken package.json.
   }
-  return basename(root) || 'project';
+  return fallback || 'project';
 }
 
 /** Scans a folder. Only reads: nothing is ever written or run there. */
-export function scan(path: string, preset: ArchitecturePreset = fsdPreset): Graph {
+export function scan(
+  path: string,
+  { preset = fsdPreset, fallbackName, exclusionsFrom }: ScanOptions = {},
+): Graph {
   const root = resolve(path);
   if (!statSync(root).isDirectory()) throw new Error(`Not a directory: ${root}`);
 
-  const { files: paths, tests: testPaths, excluded, manifests, warnings } = walk(root);
+  const { files: paths, tests: testPaths, excluded, manifests, warnings } = walk(
+    root,
+    exclusionsFrom === undefined ? root : resolve(exclusionsFrom),
+  );
   const sourceRoot = findSourceRoot(preset, paths);
   const known = new Set(paths);
   const variants = findVariants(paths);
@@ -125,7 +143,8 @@ export function scan(path: string, preset: ArchitecturePreset = fsdPreset): Grap
 
   for (const file of paths) {
     const from = nodeId('file', file);
-    const parsed = parseImports(file, readFileSync(join(root, file), 'utf8'));
+    const source = readFileSync(join(root, file), 'utf8');
+    const parsed = parseImports(file, source);
     files.push({
       id: from,
       kind: 'file',
@@ -133,6 +152,7 @@ export function scan(path: string, preset: ArchitecturePreset = fsdPreset): Grap
       parent: parentOf(file),
       path: file,
       loc: parsed.loc,
+      hash: hashOf(source),
       ...variants.get(file),
     });
     for (const message of parsed.errors) warnings.push({ path: file, message });
@@ -170,7 +190,7 @@ export function scan(path: string, preset: ArchitecturePreset = fsdPreset): Grap
   }));
 
   return buildGraph({
-    project: { name: projectName(root), preset: preset.name, sourceRoot },
+    project: { name: projectName(root, fallbackName ?? basename(root)), preset: preset.name, sourceRoot },
     containers: [...containers.values()],
     files,
     imports,

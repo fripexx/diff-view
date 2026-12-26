@@ -39,6 +39,8 @@ export interface WalkResult {
   excluded: Exclusion[];
   /** Dependency names by folder of each package.json; '' is the root. */
   manifests: Map<string, Set<string>>;
+  /** Patterns that are not built in, as `source: pattern`. */
+  rules: Set<string>;
   warnings: { path: string; message: string }[];
 }
 
@@ -91,15 +93,17 @@ function routerFolder(folder: string): string | null {
   return candidates.find((name) => name !== null && existsSync(join(folder, name))) ?? null;
 }
 
-export function walk(root: string): WalkResult {
+/** Exclusion rules come from `rulesRoot`, everything else from `root`. */
+export function walk(root: string, rulesRoot = root): WalkResult {
   const result: WalkResult = {
     files: [],
     tests: [],
     excluded: [],
     manifests: new Map(),
+    rules: new Set(),
     warnings: [],
   };
-  const userRules = readLines(join(root, IGNORE_FILE)).map(
+  const userRules = readLines(join(rulesRoot, IGNORE_FILE)).map(
     (pattern): Rule => ({ pattern, source: 'archviewignore' }),
   );
 
@@ -120,26 +124,38 @@ export function walk(root: string): WalkResult {
     return total;
   };
 
-  /** Reads the package.json of a folder; returns the rules that follow from it. */
-  const readManifest = (folder: string): Rule[] => {
-    const absolute = join(root, folder);
+  const readManifest = (folder: string): void => {
     try {
-      const manifest = readJsonObject(join(absolute, 'package.json'));
-      if (!manifest) return [];
-      const dependencies = dependenciesOf(manifest);
-      result.manifests.set(folder, dependencies);
-      const routes = dependencies.has('expo-router') ? routerFolder(absolute) : null;
-      if (routes === null) return [];
-      const path = folder === '' ? routes : `${folder}/${routes}`;
-      return [{ pattern: `/${escapePattern(path)}/`, source: 'expo-router' }];
+      const manifest = readJsonObject(join(root, folder, 'package.json'));
+      if (manifest) result.manifests.set(folder, dependenciesOf(manifest));
     } catch (error) {
       result.warnings.push({
         path: folder === '' ? 'package.json' : `${folder}/package.json`,
         message: `cannot read: ${(error as Error).message}`,
       });
-      return [];
     }
   };
+
+  const routerRules = (folder: string): Rule[] => {
+    const absolute = join(rulesRoot, folder);
+    try {
+      const manifest = readJsonObject(join(absolute, 'package.json'));
+      if (!manifest || !dependenciesOf(manifest).has('expo-router')) return [];
+    } catch {
+      return [];
+    }
+    const routes = routerFolder(absolute);
+    if (routes === null) return [];
+    const path = folder === '' ? routes : `${folder}/${routes}`;
+    return [{ pattern: `/${escapePattern(path)}/`, source: 'expo-router' }];
+  };
+
+  const remember = (rules: Rule[]): void => {
+    for (const { pattern, source } of rules) {
+      if (!/^\s*(?:#|$)/.test(pattern)) result.rules.add(`${source}: ${pattern.trim()}`);
+    }
+  };
+  remember(userRules);
 
   const visit = (
     folder: string,
@@ -147,10 +163,12 @@ export function walk(root: string): WalkResult {
     parentGit: Rule[],
     inherited: Ignore | null,
   ): void => {
-    const ownGit = readLines(join(root, folder, '.gitignore')).map(
+    const ownGit = readLines(join(rulesRoot, folder, '.gitignore')).map(
       (pattern): Rule => ({ pattern: fromFolder(folder, pattern), source: 'gitignore' }),
     );
-    const ownDefaults = readManifest(folder);
+    const ownDefaults = routerRules(folder);
+    readManifest(folder);
+    remember([...ownGit, ...ownDefaults]);
     const defaults = [...parentDefaults, ...ownDefaults];
     const git = [...parentGit, ...ownGit];
     const unchanged = ownDefaults.length + ownGit.length === 0;

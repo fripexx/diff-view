@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Bump on every incompatible change of the graph JSON. */
-export const GRAPH_VERSION = 1;
+export const GRAPH_VERSION = 2;
 
 const count = z.int().nonnegative();
 /** Path relative to the scanned root, with forward slashes. */
@@ -26,6 +26,8 @@ export const platformSchema = z.enum(['ios', 'android', 'native', 'web']);
 export const fileNodeSchema = z.strictObject({
   ...nodeBase,
   kind: z.literal('file'),
+  /** Hash of the content with normalised line ends: finds edits that keep the line count. */
+  hash: z.string().min(1),
   /** Set for platform files such as `Player.web.tsx`. */
   platform: platformSchema.optional(),
   /** Id of the file that imports of this module point to; this one replaces it on `platform`. */
