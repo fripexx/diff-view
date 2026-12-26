@@ -3,7 +3,15 @@
   "compilerOptions": {
     "composite": false,
     "declaration": false,
-    "noEmit": true
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
-  "include": ["packages/*/test/*.ts", "vitest.config.ts"]
+  "include": [
+    "packages/core/test",
+    "packages/analyzer/test",
+    "packages/server/test",
+    "fixtures",
+    "scripts",
+    "vitest.config.ts"
+  ]
 }

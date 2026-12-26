@@ -10,6 +10,7 @@ export default defineConfig({
     alias: {
       '@archview/core': source('core'),
       '@archview/analyzer': source('analyzer'),
+      '@': fileURLToPath(new URL('./packages/web/src', import.meta.url)),
     },
   },
   test: { include: ['packages/*/test/**/*.test.ts'] },

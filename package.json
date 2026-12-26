@@ -5,14 +5,14 @@
   "type": "module",
   "packageManager": "pnpm@12.21.0",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.18"
   },
   "scripts": {
-    "build": "tsc -b",
-    "typecheck": "tsc -b && tsc -p tsconfig.test.json",
+    "build": "tsc -b && pnpm --filter @archview/web build",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json && tsc -p packages/web",
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm test",
-    "preview": "tsc -b && node scripts/preview.mjs",
+    "demo": "node scripts/demo.ts",
     "archview": "node packages/server/bin/archview.js"
   },
   "devDependencies": {
