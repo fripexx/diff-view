@@ -195,7 +195,7 @@ export function ModuleCard({ project, module }: { project: Project; module: Proj
       {isDesign && <ModuleEditor project={project} module={module} />}
       {!isHere && hasCode && (
         <button className="go" onClick={() => explore.enter(module.id)}>
-          Зайти всередину в 3D-дереві
+          Зайти всередину
         </button>
       )}
       {(hasCode || !isDesign) && <Details project={project} module={module} />}

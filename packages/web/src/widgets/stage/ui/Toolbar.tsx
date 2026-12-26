@@ -1,5 +1,5 @@
 import { editDraft, UndoButtons, useDraft } from '@/features/edit-draft';
-import { explore, useExplore } from '@/features/explore';
+import { explore, useExplore, type View } from '@/features/explore';
 import { classNames } from '@/shared/lib';
 import type { SceneState, ViewAngle } from '@/shared/scene';
 import { Icon, Popover, Segmented } from '@/shared/ui';
@@ -25,6 +25,11 @@ const ANGLES: { id: ViewAngle; title: string }[] = [
   { id: 'normal', title: 'Звичайний' },
   { id: 'front', title: 'Фасад' },
   { id: 'top', title: 'Згори' },
+];
+
+const VIEWS: { id: View; title: string }[] = [
+  { id: 'tree', title: '3D' },
+  { id: 'floors', title: 'Поверхи' },
 ];
 
 function LensMenu() {
@@ -98,7 +103,7 @@ function Gap({ id, title, min }: { id: 'spread' | 'rise'; title: string; min: nu
 }
 
 function ViewMenu() {
-  const { angle, isFlat, allLinks, spread, rise } = useExplore();
+  const { angle, view, allLinks, spread, rise } = useExplore();
   return (
     <Popover
       label="Налаштування вигляду"
@@ -116,7 +121,7 @@ function ViewMenu() {
             <Segmented
               label="Ракурс"
               options={ANGLES}
-              selected={isFlat ? null : angle}
+              selected={view === 'floors' ? null : angle}
               onSelect={explore.setAngle}
             />
           </div>
@@ -169,7 +174,7 @@ function AddButton() {
 }
 
 export function Toolbar() {
-  const { isFlat, onlyChanged, isPanelOpen, mode } = useExplore();
+  const { view, onlyChanged, isPanelOpen, mode } = useExplore();
   const panelTitle = isPanelOpen ? 'Сховати панель' : 'Показати панель';
   return (
     <div className={classNames('tools', mode === 'design' && 'many')}>
@@ -192,13 +197,10 @@ export function Toolbar() {
       </button>
       <span className="sp" />
       <Segmented
-        label="Вигляд дерева"
-        options={[
-          { id: 'flat', title: '2D' },
-          { id: 'normal', title: '3D' },
-        ]}
-        selected={isFlat ? 'flat' : 'normal'}
-        onSelect={explore.setAngle}
+        label="Вигляд"
+        options={VIEWS}
+        selected={view}
+        onSelect={explore.setView}
       />
       <ViewMenu />
       <Popover

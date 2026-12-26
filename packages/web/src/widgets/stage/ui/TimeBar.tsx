@@ -3,9 +3,11 @@ import { explore, useExplore } from '@/features/explore';
 import { useReview } from '@/features/open-review';
 import { plural } from '@/shared/lib';
 import { Icon } from '@/shared/ui';
+import { usePlayback } from '../model/usePlayback';
 
 /** From base to head, commit by commit. */
 export function TimeBar() {
+  usePlayback();
   const { time, isPlaying } = useExplore();
   const { base, head, steps, project } = useReview();
   const commits = project?.data.commits ?? [];

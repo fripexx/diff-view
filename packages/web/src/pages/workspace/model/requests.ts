@@ -1,7 +1,7 @@
 import type { ScreenView } from '@archview/server';
 import { useDraft } from '@/features/edit-draft';
 import type { Project } from '@/entities/review';
-import { explore, LENS_OF, useExplore } from '@/features/explore';
+import { explore, LENS_OF, parseView, useExplore } from '@/features/explore';
 import { useReview } from '@/features/open-review';
 import { listen } from '@/shared/api';
 import { openFile, openModule } from '@/widgets/side-panel';
@@ -44,9 +44,7 @@ export function applyView({ view, mode, links, highlight, module, file }: Screen
     explore.setLens(LENS_OF[highlight]);
   }
   if (links) useExplore.setState({ allLinks: links === 'all' });
-  if (view && (view === '2d') !== useExplore.getState().isFlat) {
-    explore.setAngle(view === '2d' ? 'flat' : 'normal');
-  }
+  if (view && parseView(view) !== useExplore.getState().view) explore.setView(parseView(view));
   if (module === undefined && file === undefined) return;
 
   const target: Target = { ...(module === undefined ? {} : { module }), ...(file ? { file } : {}) };

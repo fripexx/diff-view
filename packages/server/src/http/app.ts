@@ -203,7 +203,10 @@ export function createApp({ path, base, head, port, webFolder = WEB_FOLDER, ...o
     for (const page of pages.keys()) {
       void page.writeSSE({ event: 'screen', data: JSON.stringify(view) });
     }
-    return context.json({ screens: pages.size } satisfies ScreenAnswer);
+    return context.json({
+      screens: pages.size,
+      ...(view.view === 'scheme' ? { note: 'Вигляд «Схема» ще не готовий, вигляд не змінено' } : {}),
+    } satisfies ScreenAnswer);
   });
   app.get('/api/plans', (context) =>
     context.json({

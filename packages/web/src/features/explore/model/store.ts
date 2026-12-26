@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { readLook, writeLook } from './address';
+import { readLook, writeLook, type View } from './address';
 import type { Offer, SceneState, ViewAngle } from '@/shared/scene';
 
 export type Place =
@@ -37,14 +37,16 @@ export interface ExploreState {
   lens: SceneState['lens'];
   onlyChanged: boolean;
   allLinks: boolean;
-  isFlat: boolean;
-  /** Null after the person has turned the tree. */
+  view: View;
+  /** Of the tree and the floors. Null after the person has turned the tree. */
   angle: ViewAngle | null;
   spread: number;
   rise: number;
   time: number;
   isPlaying: boolean;
   isPanelOpen: boolean;
+  /** Something to tell the person once, such as a wish that cannot be fulfilled. */
+  notice: string | null;
   offer: Offer | null;
   /** Module the camera is diving into before its level opens. */
   entering: string | null;
@@ -67,7 +69,10 @@ function readMode(): Mode {
   return new URLSearchParams(location.search).get('mode') === 'design' ? 'design' : 'review';
 }
 
-const look = readLook(location.search);
+const SCHEME_IS_NOT_READY = 'Вигляд «Схема» ще не готовий, тому показано попередній.';
+
+const wanted = readLook(location.search);
+const look = { ...wanted, view: wanted.view === 'scheme' ? 'tree' : wanted.view } as const;
 
 export const useExplore = create<ExploreState>(() => ({
   mode: readMode(),
@@ -82,11 +87,12 @@ export const useExplore = create<ExploreState>(() => ({
   query: '',
   ...look,
   onlyChanged: false,
-  angle: look.isFlat ? 'flat' : 'normal',
+  angle: look.view === 'floors' ? 'flat' : 'normal',
   ...readGaps(),
   time: 1,
   isPlaying: false,
   isPanelOpen: true,
+  notice: wanted.view === 'scheme' ? SCHEME_IS_NOT_READY : null,
   offer: null,
   entering: null,
 }));
@@ -100,8 +106,8 @@ export function keepLook(): void {
   history.replaceState(null, '', `${location.pathname}${next}${location.hash}`);
 }
 useExplore.subscribe((state, before) => {
-  const { isFlat, allLinks, lens } = before;
-  if (state.isFlat !== isFlat || state.allLinks !== allLinks || state.lens !== lens) keepLook();
+  const { view, allLinks, lens } = before;
+  if (state.view !== view || state.allLinks !== allLinks || state.lens !== lens) keepLook();
 });
 
 /** Levels are kept in the hash, so the Back button of the browser works. */
@@ -205,8 +211,14 @@ export const explore = {
     });
   },
 
+  setView(view: View): void {
+    if (view === 'scheme') set({ notice: SCHEME_IS_NOT_READY });
+    else explore.setAngle(view === 'floors' ? 'flat' : 'normal');
+  },
+
+  /** The floors are the tree unfolded, so an angle also tells which of the two is shown. */
   setAngle(angle: ViewAngle): void {
-    set({ angle, isFlat: angle === 'flat' });
+    set({ angle, view: angle === 'flat' ? 'floors' : 'tree', notice: null });
   },
 
   setGaps(gaps: Partial<typeof NORMAL>): void {

@@ -8,7 +8,12 @@ const name = z.string().min(1).max(500);
 /** What can be asked of an open screen: only how it looks, never the draft or files. */
 export const screenViewSchema = z
   .strictObject({
-    view: z.enum(['2d', '3d']).optional().describe('Flat scheme or 3D tree'),
+    view: z
+      .enum(['tree', 'floors', 'scheme', '2d', '3d'])
+      .optional()
+      .describe(
+        'tree: 3D tree; floors: the same blocks flat, in rows by layers; scheme: not ready yet. 3d and 2d are old names of tree and floors',
+      ),
     mode: z.enum(['review', 'design']).optional().describe('Compare branches, or the draft'),
     links: z
       .enum(['all', 'usual'])

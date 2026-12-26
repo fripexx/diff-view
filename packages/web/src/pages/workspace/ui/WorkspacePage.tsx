@@ -5,8 +5,8 @@ import { openFromAddress, useReview } from '@/features/open-review';
 import { usePanelSize } from '@/features/resize-panel';
 import { classNames } from '@/shared/lib';
 import { SidePanel } from '@/widgets/side-panel';
+import { Stage } from '@/widgets/stage';
 import { TopBar } from '@/widgets/top-bar';
-import { TreeStage } from '@/widgets/tree-stage';
 import { followRequests, readTarget, showPending } from '../model/requests';
 
 export function WorkspacePage() {
@@ -71,7 +71,7 @@ export function WorkspacePage() {
   return (
     <div id="screen" className={classNames(!isPanelOpen && 'wide')} style={style}>
       <TopBar project={project} />
-      <TreeStage project={project} isLoading={!isDesign && review.isLoading} error={error} />
+      <Stage project={project} isLoading={!isDesign && review.isLoading} error={error} />
       <SidePanel project={project} error={error} />
     </div>
   );

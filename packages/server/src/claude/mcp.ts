@@ -241,7 +241,7 @@ export function createMcpServer(options: ProjectOptions): McpServer {
     {
       title: 'Show on the screen',
       description:
-        'Changes how the open Diff View screen looks: 2D or 3D, review or design, links, highlight, selected module, open file. Give only what should change. Never touches the draft or files. When no screen is open, gives an address for the person to open.',
+        'Changes how the open Diff View screen looks: 3D tree or floors, review or design, links, highlight, selected module, open file. Give only what should change. Never touches the draft or files. When no screen is open, gives an address for the person to open.',
       inputSchema: screenViewSchema,
       annotations: {
         ...{ readOnlyHint: false, destructiveHint: false },
@@ -249,8 +249,12 @@ export function createMcpServer(options: ProjectOptions): McpServer {
       },
     },
     guarded(async (view) => {
-      const { screens, address } = await showOnScreen(options, view);
-      return screens > 0 ? { shown_on_screens: screens } : { shown_on_screens: 0, open: address };
+      const { screens, note, address } = await showOnScreen(options, view);
+      return {
+        shown_on_screens: screens,
+        ...(screens > 0 ? {} : { open: address }),
+        ...(note === undefined ? {} : { note }),
+      };
     }),
   );
 

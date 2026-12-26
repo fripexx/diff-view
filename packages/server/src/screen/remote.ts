@@ -7,7 +7,10 @@ import type { ScreenAnswer, ScreenRequest, ScreenView } from '../http/contract.j
 import { addressOf } from './view.js';
 
 const recordSchema = z.object({ port: z.int().positive() });
-const answerSchema = z.object({ screens: z.int().nonnegative() }) satisfies z.ZodType<ScreenAnswer>;
+const answerSchema = z.object({
+  screens: z.int().nonnegative(),
+  note: z.string().optional(),
+}) satisfies z.ZodType<ScreenAnswer>;
 const WAIT = 20_000;
 
 /** Tells projects apart; the same for every way to write the path. */

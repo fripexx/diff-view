@@ -11,15 +11,13 @@ import { editDraft, useDraft } from '@/features/edit-draft';
 import { useReview } from '@/features/open-review';
 import { createScene, linearTimeline, type SceneHandle, type SceneState } from '@/shared/scene';
 
-const PLAY_TIME = 7000;
-
 function toSceneState(state: ExploreState, level: Level | null): SceneState {
   const query = state.query.trim().toLowerCase();
   const isFound = (id: string, label: string): boolean =>
     `${id.replace(/^\w+:/, '')} ${label}`.toLowerCase().includes(query);
   return {
     time: state.mode === 'design' ? 1 : state.time,
-    flat: state.isFlat,
+    flat: state.view === 'floors',
     selected: query === '' ? state.selected : null,
     found:
       query === '' || !level
@@ -106,7 +104,7 @@ export function useScene(
     const stop = useExplore.subscribe((state, before) => {
       handle.setState(toSceneState(state, current.current));
       const hasTurned = state.angle !== before.angle && state.angle !== null;
-      if (hasTurned || state.isFlat !== before.isFlat) handle.go(state.angle);
+      if (hasTurned || state.view !== before.view) handle.go(state.angle);
       if (state.entering !== null && state.entering !== before.entering) {
         const id = state.entering;
         handle.dive(id, () => explore.goTo({ kind: 'module', id }));
@@ -150,20 +148,6 @@ export function useScene(
     previous.current.layer = layer;
     scene.current?.go(useExplore.getState().angle ?? 'normal');
   }, [layer]);
-
-  const isPlaying = useExplore((state) => state.isPlaying);
-  useEffect(() => {
-    if (!isPlaying) return undefined;
-    const start = performance.now();
-    let request = 0;
-    const tick = (now: number): void => {
-      const time = Math.min(1, Math.max(0, (now - start) / PLAY_TIME));
-      useExplore.setState({ time, isPlaying: time < 1 });
-      if (time < 1) request = requestAnimationFrame(tick);
-    };
-    request = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(request);
-  }, [isPlaying]);
 
   return { scene, level, hasFailed };
 }

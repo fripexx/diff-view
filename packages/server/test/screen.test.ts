@@ -95,6 +95,13 @@ describe('screen', () => {
     page.close();
   });
 
+  it('knows old and new names of the views', async () => {
+    for (const view of ['tree', 'floors', '2d', '3d'] as const) {
+      expect((await show({ view })).note).toBeUndefined();
+    }
+    expect((await show({ view: 'scheme' })).note).toContain('ще не готовий');
+  });
+
   it('refuses another project, another site and unknown wishes', async () => {
     const ask = (body: unknown, origin = server.url.slice(0, -1)) =>
       fetch(`${server.url}api/screen`, {

@@ -65,6 +65,7 @@ main{container-type:inline-size;display:grid;grid-template-rows:auto minmax(0,1f
 .pop input[type=range]{display:block;width:calc(100% - 16px);height:28px;margin:0 8px}input[type=range]{accent-color:var(--hand);cursor:pointer}
 .btn:disabled{color:var(--ink-soft);cursor:default;background:none}
 #stage{position:relative;overflow:hidden;touch-action:none;background:var(--ground)}
+.tree{position:absolute;inset:0}
 #stage canvas{position:absolute;inset:0;display:block;outline-offset:-3px;cursor:grab}#stage canvas:active{cursor:grabbing}
 #labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}#labels span{position:absolute;left:0;top:0;white-space:nowrap;will-change:transform}
 .lab{font:500 12px/20px var(--mono);padding:0 6px;border-radius:6px;background:var(--panel);box-shadow:0 0 0 1px var(--line)}

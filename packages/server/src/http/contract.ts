@@ -95,7 +95,8 @@ export interface PlanList {
 
 /** How the screen should look. What is not named stays as it is. */
 export interface ScreenView {
-  view?: '2d' | '3d' | undefined;
+  /** `2d` and `3d` are old names of `floors` and `tree`. */
+  view?: 'tree' | 'floors' | 'scheme' | '2d' | '3d' | undefined;
   mode?: 'review' | 'design' | undefined;
   links?: 'all' | 'usual' | undefined;
   highlight?: 'changes' | 'violations' | undefined;
@@ -113,6 +114,8 @@ export interface ScreenRequest {
 export interface ScreenAnswer {
   /** How many open pages have got the request. */
   screens: number;
+  /** A part of the request that could not be fulfilled. */
+  note?: string | undefined;
 }
 
 export type { LinkTarget, PlanComparison, PlanInfo };

@@ -83,7 +83,7 @@ function FileInfo({ project, file }: { project: Project; file: ProjectFile }) {
             file.module !== null && explore.goTo({ kind: 'module', id: file.module }, file.id)
           }
         >
-          Показати файл у 3D-дереві
+          Показати файл у дереві
         </button>
       )}
       <h2>Стан</h2>

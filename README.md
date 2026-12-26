@@ -67,12 +67,14 @@ pnpm check
 `archview show` змінює вигляд уже відкритого екрана. Чернетку й файли вона не чіпає, а чого не названо, лишається як було:
 
 ```sh
-pnpm archview show ../movie-app --mode design --view 2d
+pnpm archview show ../movie-app --mode design --view floors
 pnpm archview show ../movie-app --module features/share --links all
 pnpm archview show ../movie-app --file src/features/share/index.ts --highlight violations
 ```
 
-Якщо жодної вкладки не відкрито, команда відкриє її сама. Те саме працює в адресі: `?mode=design&view=2d&links=all&highlight=violations&module=features/share`.
+Якщо жодної вкладки не відкрито, команда відкриє її сама. Те саме працює в адресі: `?mode=design&view=floors&links=all&highlight=violations&module=features/share`.
+
+Вигляди: `tree` (3D) і `floors` (поверхи). Старі назви `3d` і `2d` теж працюють.
 
 ## Claude Code
 
