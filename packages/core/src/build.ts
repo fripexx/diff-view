@@ -9,6 +9,7 @@ import {
   type Graph,
   type GraphNode,
   type SharedElement,
+  type Usage,
 } from './schema.js';
 
 export interface TestFile {
@@ -28,6 +29,7 @@ export interface GraphInput extends Pick<
   tests: TestFile[];
   elements?: SharedElement[];
   elementLinks?: ElementLink[];
+  usage?: Usage;
 }
 
 /** Assembles a graph: totals of containers, aggregated edges, roll-ups, stable order. */
@@ -80,6 +82,7 @@ export function buildGraph(input: GraphInput): Graph {
     },
     elements: input.elements ?? [],
     elementLinks: input.elementLinks ?? [],
+    usage: input.usage ?? { entries: [], starts: [], outside: [], links: [], untraced: [] },
     externals: input.externals,
     unresolved: input.unresolved,
     skippedImports: input.skippedImports,

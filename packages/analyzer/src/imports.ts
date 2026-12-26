@@ -17,6 +17,8 @@ export interface ImportReference {
   dynamic: boolean;
   /** Empty when nothing is named: `import './a'`, `import()`, `require()`. */
   names: ImportedName[];
+  /** `export … from`: the file passes the names on without using them. */
+  isReexport: boolean;
 }
 
 export interface ImportedName {
@@ -35,8 +37,19 @@ export interface FileExports {
   stars: string[];
 }
 
+/** Loading of files whose names are known only at run time. */
+export interface Pattern {
+  /** The beginning of the path as written; empty when even that is unknown. */
+  prefix: string;
+  text: string;
+  line: number;
+}
+
 export interface ParsedFile {
   imports: ImportReference[];
+  patterns: Pattern[];
+  /** Calls something as soon as it is loaded, so loading it alone may matter. */
+  runsOnLoad: boolean;
   exports: FileExports;
   loc: number;
   errors: string[];
@@ -46,7 +59,7 @@ export const countLines = (source: string): number =>
   source.split(/\r\n|\r|\n/).filter((line) => line.trim() !== '').length;
 
 /** Calls and `import('x').T` types can be anywhere, so they need a walk over the whole tree. */
-const NEEDS_FULL_WALK = /\brequire\b|\bimport\s*(?:\(|\/[*/])/;
+const NEEDS_FULL_WALK = /\brequire\b|\bimport\s*(?:\(|\/[*/]|\.\s*meta\s*\.\s*glob)/;
 
 function literalValue(node: Node | null | undefined): string | null {
   if (node?.type === 'Literal' && typeof node.value === 'string') return node.value;
@@ -55,6 +68,32 @@ function literalValue(node: Node | null | undefined): string | null {
   }
   return null;
 }
+
+/** `./locales/` for `./locales/${name}.ts`, `'./locales/' + name` and `./locales/*.ts`. */
+function prefixOf(node: Node | null | undefined): string {
+  if (node?.type === 'TemplateLiteral') return node.quasis[0]?.value.cooked ?? '';
+  if (node?.type === 'BinaryExpression') return prefixOf(node.left);
+  return literalValue(node) ?? '';
+}
+
+/** `require.context('./x')` and `import.meta.glob('./x/*')`. */
+function folderLoads(node: Node): { at: Node; prefix: string }[] {
+  if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return [];
+  const { object, property } = node.callee;
+  if (property.type !== 'Identifier') return [];
+  const isContext =
+    object.type === 'Identifier' && object.name === 'require' && property.name === 'context';
+  const isGlob = object.type === 'MetaProperty' && /^glob(?:Eager)?$/.test(property.name);
+  const [first] = node.arguments;
+  if (!first || (!isContext && !isGlob)) return [];
+  if (isContext) return [{ at: first, prefix: prefixOf(first).replace(/([^/])$/, '$1/') }];
+  const items = first.type === 'ArrayExpression' ? first.elements : [first];
+  return items.flatMap((item) => (item ? [{ at: item, prefix: prefixOf(item) }] : []));
+}
+
+const callsSomething = (statement: Node): boolean =>
+  statement.type === 'ExpressionStatement' &&
+  !['Literal', 'AssignmentExpression', 'Identifier'].includes(statement.expression.type);
 
 const exportName = (node: ModuleExportName): string =>
   node.type === 'Literal' ? node.value : node.name;
@@ -129,6 +168,12 @@ export function parseImports(path: string, source: string): ParsedFile {
   // Plain .js files of React Native projects may contain JSX.
   const result = parseSync(path, source, /\.[cm]?js$/.test(path) ? { lang: 'jsx' } : {});
   const imports: ImportReference[] = [];
+  const patterns: Pattern[] = [];
+  const addPattern = (node: Node, prefix: string): void => {
+    const text = source.slice(node.start, node.end);
+    const line = source.slice(0, node.start).split('\n').length;
+    patterns.push({ prefix: prefix.replace(/[*{].*$/s, ''), text, line });
+  };
 
   const add = (
     at: Node,
@@ -139,14 +184,17 @@ export function parseImports(path: string, source: string): ParsedFile {
       names = [],
     }: { typeOnly?: boolean; dynamic?: boolean; names?: ImportedName[] } = {},
   ): void => {
+    const specifier = literalValue(argument);
+    if (specifier === null && argument) addPattern(argument, prefixOf(argument));
     imports.push({
-      specifier: literalValue(argument),
+      specifier,
       text: argument ? source.slice(argument.start, argument.end) : '',
       line: source.slice(0, at.start).split('\n').length,
       endLine: source.slice(0, at.end).split('\n').length,
       typeOnly,
       dynamic,
       names,
+      isReexport: at.type === 'ExportNamedDeclaration' || at.type === 'ExportAllDeclaration',
     });
   };
   const whole = (typeOnly: boolean): ImportedName[] => [{ name: '*', typeOnly }];
@@ -206,6 +254,7 @@ export function parseImports(path: string, source: string): ParsedFile {
         ) {
           add(node, node.arguments[0]);
         }
+        for (const { at: place, prefix } of folderLoads(node)) addPattern(place, prefix);
         break;
     }
   };
@@ -222,6 +271,8 @@ export function parseImports(path: string, source: string): ParsedFile {
 
   return {
     imports,
+    patterns,
+    runsOnLoad: result.program.body.some(callsSomething),
     exports: readExports(result.program.body),
     loc: countLines(source),
     errors: result.errors

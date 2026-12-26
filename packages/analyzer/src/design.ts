@@ -25,6 +25,10 @@ export function emptyProject(preset: ArchitecturePreset, name: string): Graph {
     })),
     ...{ files: [], imports: [], tests: [], externals: [], unresolved: [] },
     ...{ skippedImports: [], excluded: [], warnings: [] },
+    usage: {
+      ...{ starts: [], outside: [], links: [], untraced: [] },
+      entries: first?.sliced === false ? [{ source: 'layer', path: `src/${first.name}` }] : [],
+    },
   });
 }
 

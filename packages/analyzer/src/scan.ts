@@ -21,6 +21,7 @@ import { PLATFORMS } from './lookup.js';
 import { containersOf, findSourceRoot, fsdPreset, type ArchitecturePreset } from './preset.js';
 import { firstParagraph, hashOf } from './readme.js';
 import { createResolver } from './resolve.js';
+import { collectUsage, type FileUsage } from './usage.js';
 import { isSourceFile, isTestFile, walk } from './walk.js';
 
 const PLATFORM_FILE = /^(.*)\.(ios|android|native|web)\.[^./]+$/;
@@ -84,6 +85,8 @@ export interface ScanOptions {
   fallbackName?: string;
   /** Take exclusions from this folder instead, to compare two versions by the same rules. */
   exclusionsFrom?: string;
+  /** Files and folders that start the application, besides those that are recognised. */
+  entries?: readonly string[];
 }
 
 function projectName(root: string, fallback: string): string {
@@ -117,7 +120,7 @@ export function importSites(root: string, file: string, source: string): ImportS
 /** Scans a folder. Only reads: nothing is ever written or run there. */
 export function scan(
   path: string,
-  { preset = fsdPreset, fallbackName, exclusionsFrom }: ScanOptions = {},
+  { preset = fsdPreset, fallbackName, exclusionsFrom, entries = [] }: ScanOptions = {},
 ): Graph {
   const root = resolve(path);
   if (!statSync(root).isDirectory()) throw new Error(`Not a directory: ${root}`);
@@ -188,6 +191,8 @@ export function scan(
       : null;
   const sharedImports: ElementImport[] = [];
   const sharedExports = new Map<string, FileExports>();
+  const runners = new Set<string>();
+  const usages: FileUsage[] = [];
 
   const files: FileNode[] = [];
   const imports: FileImport[] = [];
@@ -216,20 +221,26 @@ export function scan(
     const from = nodeId('file', file);
     const source = readFileSync(join(root, file), 'utf8');
     const parsed = parseImports(file, source);
+    const parent = parentOf(file);
+    const usage: FileUsage = { path: file, parent, imports: [], patterns: parsed.patterns };
+    usages.push(usage);
     files.push({
       id: from,
       kind: 'file',
       name: basename(file),
-      parent: parentOf(file),
+      parent,
       path: file,
       loc: parsed.loc,
       hash: hashOf(source),
       ...variants.get(file),
     });
-    if (findShared?.(file)) sharedExports.set(file, parsed.exports);
+    if (findShared?.(file)) {
+      sharedExports.set(file, parsed.exports);
+      if (parsed.runsOnLoad) runners.add(file);
+    }
     for (const message of parsed.errors) warnings.push({ path: file, message });
 
-    for (const { specifier, text, line, typeOnly, dynamic, names } of parsed.imports) {
+    for (const { specifier, text, line, typeOnly, dynamic, names, isReexport } of parsed.imports) {
       if (specifier === null) {
         unresolved.push({ from, specifier: text, line, reason: 'not-literal' });
         continue;
@@ -244,6 +255,7 @@ export function scan(
         skippedImports.push({ from, specifier, line, target: target.path, reason: 'outside-root' });
       } else if (known.has(target.path)) {
         imports.push({ from, to: nodeId('file', target.path), typeOnly, dynamic });
+        usage.imports.push({ to: target.path, names, typeOnly, isPassedOn: isReexport });
         if (findShared?.(target.path)) {
           sharedImports.push({ from: file, to: target.path, names, typeOnly });
         }
@@ -264,19 +276,35 @@ export function scan(
     parent: parentOf(file),
   }));
 
+  const loads = new Map(
+    usages.map(({ path, imports: own }) => [
+      path,
+      own.filter((item) => item.names.length === 0 && !item.typeOnly).map((item) => item.to),
+    ]),
+  );
   const found =
     findShared &&
     collectElements({
       ...{ files, imports: sharedImports, find: findShared },
       moduleOf: moduleIdOf,
       exportsOf: (path) => sharedExports.get(path),
+      runsOnLoad: (path) => runners.has(path),
+      loadsOf: (path) => loads.get(path) ?? [],
       resolve: (from, specifier) => {
         const target = resolveImport(from, specifier);
         return target.type === 'file' && known.has(target.path) ? target.path : null;
       },
     });
 
+  const usage = collectUsage({
+    ...{ root, files: usages, tests: testPaths, excluded, resolveImport, entries },
+    packages: new Set(['', ...manifests.keys()]),
+    topLayer: top?.sliced === false ? `${prefix}${top.name}` : null,
+    reader: found?.reader ?? null,
+  });
+
   return buildGraph({
+    usage,
     ...(found && {
       elementLinks: found.elementLinks,
       elements: found.elements.map((element) => ({

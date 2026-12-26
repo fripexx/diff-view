@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Bump on every incompatible change of the graph JSON. */
-export const GRAPH_VERSION = 4;
+export const GRAPH_VERSION = 5;
 
 const count = z.int().nonnegative();
 /** Path relative to the scanned root, with forward slashes. */
@@ -141,6 +141,45 @@ export const exclusionSchema = z.strictObject({
   sourceFiles: count.optional(),
 });
 
+export const entrySchema = z.strictObject({
+  /** `layer` is the top one of the preset; `entries` comes from architecture.yaml. */
+  source: z.enum(['layer', 'expo-router', 'package.json', 'index.html', 'entries']),
+  path: relativePath,
+});
+
+/** Why a link may be no real use, or why it is unknown what it leads to. */
+export const doubtSchema = z.enum([
+  /** A whole folder is imported at once: `import * as ui`, `require('./ui')`, `import './ui'`. */
+  'whole-folder',
+  /** The name comes through `export *`, and no file has it. */
+  'lost-name',
+  /** `import(\`./locales/${name}\`)` may load any file of the folder. */
+  'pattern',
+  /** An index file that is in use loads it, and it does something right away. */
+  'runs-on-load',
+  /** Used by a file outside of all layers, such as a script or the config of a tool. */
+  'outside',
+]);
+
+/** Everything about who uses what that rules must not see. Only the search for dead ends reads it. */
+export const usageSchema = z.strictObject({
+  entries: z.array(entrySchema),
+  /** Files that the application starts with, by id. They may be outside of the graph. */
+  starts: z.array(z.string()),
+  /** Files outside of the layers that use something, by id; many are not in the graph either. */
+  outside: z.array(z.strictObject({ id: z.string(), kind: z.enum(['code', 'test']) })),
+  /** Links that neither the edges nor the element links have. */
+  links: z.array(
+    z.strictObject({
+      from: z.string(),
+      to: z.string(),
+      typeOnly: z.boolean(),
+      doubt: doubtSchema.nullable(),
+    }),
+  ),
+  untraced: z.array(z.strictObject({ path: z.string(), line: z.int().positive(), text: z.string() })),
+});
+
 export const graphSchema = z.strictObject({
   version: z.literal(GRAPH_VERSION),
   project: z.strictObject({
@@ -160,6 +199,7 @@ export const graphSchema = z.strictObject({
   /** Empty when the preset has no shared layer. Rules and roll-ups do not use the next two. */
   elements: z.array(elementSchema),
   elementLinks: z.array(elementLinkSchema),
+  usage: usageSchema,
   externals: z.array(externalSchema),
   unresolved: z.array(unresolvedSchema),
   skippedImports: z.array(skippedImportSchema),
@@ -182,6 +222,9 @@ export type External = z.infer<typeof externalSchema>;
 export type UnresolvedImport = z.infer<typeof unresolvedSchema>;
 export type SkippedImport = z.infer<typeof skippedImportSchema>;
 export type Exclusion = z.infer<typeof exclusionSchema>;
+export type Entry = z.infer<typeof entrySchema>;
+export type Doubt = z.infer<typeof doubtSchema>;
+export type Usage = z.infer<typeof usageSchema>;
 export type Graph = z.infer<typeof graphSchema>;
 
 export const elementId = (path: string): string => `element:${path}`;

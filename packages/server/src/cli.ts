@@ -222,7 +222,7 @@ async function run(args: string[]): Promise<void> {
     finish(formatSummary(graph), graph);
   } else if (command === 'check') {
     const config = loadConfig(values.config ?? join(path, CONFIG_FILE));
-    const graph = scan(path, { preset: config.preset });
+    const graph = scan(path, { preset: config.preset, entries: config.entries });
     const result = checkGraph(graph, config.rules, config.exceptions);
     finish(formatCheck(result, config.rules), result);
     if (countActive(result.violations, 'error') > 0) process.exitCode = 1;

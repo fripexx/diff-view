@@ -1,5 +1,6 @@
 export * from './build.js';
 export * from './cycles.js';
+export * from './deadEnds.js';
 export * from './diff.js';
 export * from './draft.js';
 export * from './elements.js';

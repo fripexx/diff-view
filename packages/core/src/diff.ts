@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { compareDeadEnds, deadEndChangeSchema, deadEndsSchema } from './deadEnds.js';
 import {
   descriptionChangeSchema,
   diffElements,
@@ -102,6 +103,9 @@ export const graphDiffSchema = z.strictObject({
   elementUses: z.array(elementUseChangeSchema),
   /** Other words about the same module. Not a change of the architecture. */
   descriptions: z.array(descriptionChangeSchema),
+  /** What does not reach the application. It breaks no rules and fails no check. */
+  deadEnds: deadEndsSchema,
+  deadEndChanges: z.array(deadEndChangeSchema),
 });
 export type GraphDiff = z.infer<typeof graphDiffSchema>;
 
@@ -284,6 +288,7 @@ export function diffGraphs(base: Graph, head: Graph, moves: readonly Move[] = []
   const edgesAt = (level: 'segment' | 'module' | 'layer'): EdgeChange[] =>
     diffEdges(rollUp(before, base.edges, level), rollUp(after, head.edges, level), toHead);
 
+  const { toHeadElement, ...parts } = diffElements(base, head, moves);
   return {
     head: {
       ...head,
@@ -301,7 +306,8 @@ export function diffGraphs(base: Graph, head: Graph, moves: readonly Move[] = []
       layers: edgesAt('layer'),
     },
     moves: [...moves],
-    ...diffElements(base, head, moves),
+    ...parts,
+    ...compareDeadEnds(base, head, toHeadElement),
   };
 }
 

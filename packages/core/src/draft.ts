@@ -192,6 +192,15 @@ export function applyOperations(
     }
   }
 
+  const elementIds = new Set(elements.map((element) => element.id));
+  const usage = {
+    ...base.usage,
+    links: base.usage.links.filter(({ from, to }) => {
+      if (!elementIds.has(to) && !nodes.has(to)) return false;
+      const target = index.nameOf(ownerOf.get(to) ?? to) ?? '';
+      return ![target, nameOfElement.get(to) ?? ''].some((end) => cut.has(linkKey(userOf(from), end)));
+    }),
+  };
   const isKept = ({ from }: { from: string }): boolean => nodes.has(from);
   const graph = parseGraph({
     ...base,
@@ -199,7 +208,7 @@ export function applyOperations(
       (a, b) => compare(a.path, b.path) || compare(a.kind, b.kind),
     ),
     edges,
-    ...{ elements, elementLinks: keptLinks },
+    ...{ elements, elementLinks: keptLinks, usage },
     rollups: { modules: rollUp(nodes, edges, 'module'), layers: rollUp(nodes, edges, 'layer') },
     unresolved: base.unresolved.filter(isKept),
     skippedImports: base.skippedImports.filter(isKept),

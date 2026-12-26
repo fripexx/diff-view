@@ -19,7 +19,7 @@ import { openRepository, toRenames, type DiffLine, type FileStatus } from './git
 import { importSites, scan, type ImportSite } from './scan.js';
 import { isSourceFile, isTestFile, walk } from './walk.js';
 
-export const REVIEW_VERSION = 2;
+export const REVIEW_VERSION = 3;
 
 const refSchema = z.strictObject({ ref: z.string(), commit: z.string() });
 
@@ -95,10 +95,10 @@ export function openReview(path: string, options: ReviewOptions = {}) {
 
   // One config and one set of exclusions for both sides: changing them is not a change of code.
   const config = loadConfig(options.config ?? join(newRoot, CONFIG_FILE));
-  const { preset, rules, exceptions } = config;
+  const { preset, rules, exceptions, entries } = config;
   const fallbackName = basename(root);
-  const before = scan(oldRoot, { preset, fallbackName, exclusionsFrom: newRoot });
-  const after = scan(newRoot, { preset, fallbackName });
+  const before = scan(oldRoot, { preset, fallbackName, exclusionsFrom: newRoot, entries });
+  const after = scan(newRoot, { preset, fallbackName, entries });
   const ownRules = walk(oldRoot).rules;
   const headRules = walk(newRoot).rules;
 
@@ -183,7 +183,7 @@ export function openReview(path: string, options: ReviewOptions = {}) {
       const graph =
         sha === headCommit
           ? after
-          : scan(repository.unpack(sha), { preset, fallbackName, exclusionsFrom: newRoot });
+          : scan(repository.unpack(sha), { preset, fallbackName, exclusionsFrom: newRoot, entries });
       const renames = toRenames(repository.changedFiles(mergeBase, sha));
       const diff = diffGraphs(before, graph, detectMoves(before, graph, renames));
       result.push({

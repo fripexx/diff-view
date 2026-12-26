@@ -3,6 +3,7 @@ import {
   elementId,
   linkKey,
   nodeId,
+  type Doubt,
   type ElementLink,
   type FileNode,
   type SharedElement,
@@ -45,6 +46,33 @@ export interface ElementImport extends Pick<ImportReference, 'names' | 'typeOnly
   to: string;
 }
 
+interface ElementUse {
+  /** An element, or a folder of the shared layer when no element can be named. */
+  to: string;
+  typeOnly: boolean;
+}
+
+/** Tells what an import into the shared layer really takes. */
+export interface ElementReader {
+  /** Whether a file belongs to the layer, but only passes things on. */
+  isIndex: (path: string) => boolean;
+  /** Null for files outside of the shared layer. */
+  reach: (to: string, names: ImportReference['names'], typeOnly: boolean) => ElementUse[] | null;
+  /** Elements that an import may use, though its text does not say so. */
+  doubts: (
+    to: string,
+    names: ImportReference['names'],
+    typeOnly: boolean,
+  ) => (ElementUse & { doubt: Doubt | null })[];
+  /** What an index file takes for its own code and does not pass on. */
+  ownUse: (
+    from: string,
+    to: string,
+    names: ImportReference['names'],
+    typeOnly: boolean,
+  ) => ElementUse[];
+}
+
 interface ElementInput {
   files: readonly FileNode[];
   imports: Iterable<ElementImport>;
@@ -52,12 +80,25 @@ interface ElementInput {
   /** Module of a file, null outside of all layers. */
   moduleOf: (path: string) => string | null;
   exportsOf: (path: string) => FileExports | undefined;
+  /** Whether loading a file does something by itself. */
+  runsOnLoad: (path: string) => boolean;
+  /** Files that an index loads without taking anything: `import './setup'`. */
+  loadsOf: (path: string) => readonly string[];
   /** Path of the file that an import leads to, null outside of the graph. */
   resolve: (from: string, specifier: string) => string | null;
 }
 
 /** Follows every import into the shared layer to the element behind the index files. */
-export function collectElements({ files, imports, find, moduleOf, exportsOf, resolve }: ElementInput) {
+export function collectElements({
+  files,
+  imports,
+  find,
+  moduleOf,
+  exportsOf,
+  runsOnLoad,
+  loadsOf,
+  resolve,
+}: ElementInput) {
   const elements = new Map<string, SharedElement>();
   for (const file of files) {
     const found = find(file.path);
@@ -117,6 +158,88 @@ export function collectElements({ files, imports, find, moduleOf, exportsOf, res
     );
   };
 
+  /** Elements behind an index file, however deep, and the index files on the way. */
+  const behind = (path: string, seen = new Set<string>()): { ids: Set<string>; indexes: Set<string> } => {
+    const ids = new Set<string>();
+    const exports = exportsOf(path);
+    seen.add(path);
+    const passed = [...(exports?.passed.values() ?? [])].map((item) => item.specifier);
+    for (const specifier of new Set([...passed, ...(exports?.stars ?? [])])) {
+      const next = resolve(path, specifier);
+      const place = next === null ? null : find(next);
+      if (next === null || !place) continue;
+      if (place.element) ids.add(place.element.id);
+      else if (!seen.has(next)) for (const id of behind(next, seen).ids) ids.add(id);
+    }
+    return { ids, indexes: seen };
+  };
+  /** Whether a name that leads to no element is still explained: the index has it by itself. */
+  const isExplained = (path: string, name: string, seen = new Set<string>()): boolean => {
+    const exports = exportsOf(path);
+    if (seen.has(path)) return false;
+    seen.add(path);
+    // Another layer or a package.
+    if (!exports || !find(path)) return true;
+    if (exports.own.has(name)) return true;
+    const passed = exports.passed.get(name);
+    const follow = (specifier: string, inner: string): boolean => {
+      const next = resolve(path, specifier);
+      return next === null || (inner !== '*' && isExplained(next, inner, seen));
+    };
+    return passed ? follow(passed.specifier, passed.name) : exports.stars.some((item) => follow(item, name));
+  };
+  const reach: ElementReader['reach'] = (to, names, typeOnly) => {
+    const target = find(to);
+    if (!target) return null;
+    const wanted = names.length > 0 ? names : [{ name: '*', typeOnly }];
+    return wanted.map((item) => ({
+      to: trace(to, item.name, new Set()) ?? target.parent,
+      typeOnly: typeOnly || item.typeOnly,
+    }));
+  };
+  const runners = new Set(
+    [...elements.values()]
+      .filter((element) => element.files.some((id) => runsOnLoad(id.slice('file:'.length))))
+      .map((element) => element.id),
+  );
+  const reader: ElementReader = {
+    reach,
+    isIndex: (path) => find(path)?.element === null,
+    doubts: (to, names, typeOnly) => {
+      if (find(to)?.element !== null) return [];
+      const { ids, indexes } = behind(to);
+      const found: ReturnType<ElementReader['doubts']> = [];
+      const wanted = names.length > 0 ? names : [{ name: '*', typeOnly }];
+      for (const item of wanted) {
+        if (trace(to, item.name, new Set()) !== null) continue;
+        const doubt = item.name === '*' ? 'whole-folder' : 'lost-name';
+        if (doubt === 'lost-name' && isExplained(to, item.name)) continue;
+        for (const id of ids) {
+          found.push({ to: id, typeOnly: typeOnly || item.typeOnly, doubt });
+        }
+      }
+      if (typeOnly) return found;
+      for (const id of ids) {
+        if (runners.has(id)) found.push({ to: id, typeOnly: false, doubt: 'runs-on-load' });
+      }
+      for (const index of indexes) {
+        for (const loaded of loadsOf(index)) {
+          const place = find(loaded);
+          if (place?.element) found.push({ to: place.element.id, typeOnly: false, doubt: null });
+        }
+      }
+      return found;
+    },
+    ownUse: (from, to, names, typeOnly) => {
+      const passed = [...(exportsOf(from)?.passed.values() ?? [])];
+      const own = names.filter(
+        ({ name }) =>
+          !passed.some((item) => item.name === name && resolve(from, item.specifier) === to),
+      );
+      return own.length > 0 ? (reach(to, own, typeOnly) ?? []) : [];
+    },
+  };
+
   const links = new Map<string, ElementLink>();
   for (const { from, to, names, typeOnly } of imports) {
     const target = find(to);
@@ -164,6 +287,7 @@ export function collectElements({ files, imports, find, moduleOf, exportsOf, res
     link.files.sort((a, b) => compare(a.id, b.id));
   }
   return {
+    reader,
     elements: [...elements.values()].sort((a, b) => compare(a.path, b.path)),
     elementLinks: [...links.values()].sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to)),
   };

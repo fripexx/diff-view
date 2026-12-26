@@ -125,6 +125,8 @@ export function diffElements(
   elementLinks: ElementLinkChange[];
   elementUses: ElementUseChange[];
   descriptions: DescriptionChange[];
+  /** Ids of base in terms of head, elements included. */
+  toHeadElement: (id: string) => string;
 } {
   const targets = new Map([
     ...moves.map((move) => [move.from, move.to] as const),
@@ -171,6 +173,7 @@ export function diffElements(
     elementLinks: elementLinks.sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to)),
     elementUses: elementUses.sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to)),
     descriptions,
+    toHeadElement: toHead,
   };
 }
 

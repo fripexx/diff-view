@@ -12,6 +12,8 @@ export interface ArchitectureConfig {
   /** Rules of the preset with the severities from the config. */
   rules: Rule[];
   exceptions: RuleException[];
+  /** Files and folders that start the application, for projects where it cannot be recognised. */
+  entries: string[];
 }
 
 const text = z.string().trim().min(1);
@@ -20,6 +22,7 @@ const configSchema = z.strictObject({
   preset: text.optional(),
   /** From the top one down; only for `preset: custom`. */
   layers: z.array(text).nullish(),
+  entries: z.array(text).nullish(),
   rules: z.record(z.string(), severitySchema).nullish(),
   exceptions: z
     .array(
@@ -36,6 +39,7 @@ export const presetConfig = (preset: ArchitecturePreset): ArchitectureConfig => 
   preset,
   rules: preset.rules,
   exceptions: [],
+  entries: [],
 });
 
 const cleanPath = (path: string): string =>
@@ -48,7 +52,7 @@ export function loadConfig(file: string): ArchitectureConfig {
     throw yamlError(basename(file), problems);
   };
   const data = parseYaml(basename(file), readFileSync(file, 'utf8'), configSchema);
-  const { preset: name = fsdPreset.name, layers, rules, exceptions } = data;
+  const { preset: name = fsdPreset.name, layers, rules, exceptions, entries } = data;
   if (layers && name !== CUSTOM_PRESET) fail([`layers: лише для preset: ${CUSTOM_PRESET}`]);
   let preset: ArchitecturePreset;
   try {
@@ -68,6 +72,7 @@ export function loadConfig(file: string): ArchitectureConfig {
 
   return {
     preset,
+    entries: (entries ?? []).map(cleanPath),
     rules: preset.rules.map((rule) => ({ ...rule, severity: rules?.[rule.id] ?? rule.severity })),
     exceptions: (exceptions ?? []).map(({ rule, from, to, reason }) => ({
       rule,

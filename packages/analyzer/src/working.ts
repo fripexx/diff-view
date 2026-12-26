@@ -38,11 +38,11 @@ export function readWorking(path: string, options: WorkingOptions = {}): Working
     repository.resolveCommit('HEAD'),
   );
   const config = loadConfig(options.config ?? join(root, CONFIG_FILE));
-  const { preset, rules, exceptions } = config;
+  const { preset, rules, exceptions, entries } = config;
   const base = scan(repository.unpack(mergeBase), {
-    ...{ preset, fallbackName: basename(root), exclusionsFrom: root },
+    ...{ preset, fallbackName: basename(root), exclusionsFrom: root, entries },
   });
-  const head = scan(root, { preset });
+  const head = scan(root, { preset, entries });
   const moves = detectMoves(base, head, toRenames(repository.changedFiles(mergeBase)));
   return {
     ...{ config, mergeBase, base, head },
