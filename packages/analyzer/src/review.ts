@@ -19,7 +19,7 @@ import { openRepository, toRenames, type DiffLine, type FileStatus } from './git
 import { importSites, scan, type ImportSite } from './scan.js';
 import { isSourceFile, isTestFile, walk } from './walk.js';
 
-export const REVIEW_VERSION = 1;
+export const REVIEW_VERSION = 2;
 
 const refSchema = z.strictObject({ ref: z.string(), commit: z.string() });
 

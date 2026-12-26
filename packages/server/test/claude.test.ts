@@ -138,6 +138,21 @@ describe('tools', () => {
     expect(await call('get_module', { module: 'entities/none' })).toMatchObject({ isError: true });
   });
 
+  it('tell exactly what is used from the shared layer', async () => {
+    write('src/shared/ui/Sign/index.ts', 'export const Sign = 1;\n');
+    write('src/shared/ui/Sign/README.md', '# Sign\n\nВивіска.\n');
+    write('src/pages/fresh/index.ts', "import { Sign } from '@/shared/ui/Sign';\n");
+    write('src/pages/fresh/README.md', '# fresh\n\nНова сторінка.\n');
+    const page = await ask('get_module', { module: 'pages/fresh' });
+    expect(page).toMatchObject({ about: 'Нова сторінка.', uses_elements: ['shared/ui/Sign (Sign)'] });
+    // Links between modules are told as before.
+    expect(Object.keys(page.uses)).toEqual(['shared/ui']);
+    const ui = await ask('get_module', { module: 'shared/ui' });
+    expect(ui.elements).toContainEqual({ name: 'Sign', about: 'Вивіска.', used_by: ['pages/fresh'] });
+    const changes = await ask('get_changes');
+    expect(changes.new_element_links).toEqual(['pages/fresh -> shared/ui/Sign (Sign)']);
+  });
+
   it('describe a branch as the review does', async () => {
     const changes = await ask('get_changes', { head: HEAD });
     const { reviews } = openProject({ path: shelf, base: BASE, cacheFolder: cache });

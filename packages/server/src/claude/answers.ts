@@ -2,8 +2,11 @@ import type { ArchitectureConfig, OpenedReview, Review, WorkingState } from '@ar
 import {
   explainViolation,
   indexModules,
+  type Description,
+  type ElementLink,
   type Graph,
   type GraphDiff,
+  type GraphNode,
   type ModuleIndex,
   type PlanComparison,
   type PlanItem,
@@ -63,6 +66,9 @@ function usesOf(index: ModuleIndex): Map<string, string[]> {
   return uses;
 }
 
+const descriptionOf = (node: GraphNode): Description | null =>
+  node.kind === 'file' ? null : (node.description ?? null);
+
 export function tellArchitecture(graph: Graph, config: ArchitectureConfig, layer?: string) {
   const { preset, rules, exceptions } = config;
   const index = indexModules(graph, preset.layers);
@@ -96,6 +102,41 @@ export function tellArchitecture(graph: Graph, config: ArchitectureConfig, layer
   };
 }
 
+/** `shared/ui/Poster` for an element, the name of the module for anything else. */
+const elementNames = (index: ModuleIndex, graph: Graph): ((id: string) => string | null) => {
+  const known = new Map(graph.elements.map((element) => [element.id, element]));
+  return (id) => {
+    const element = known.get(id);
+    if (element) return `${index.nameOf(element.parent)}/${element.name}`;
+    return index.nodes.has(id) ? index.nameOf(id) : null;
+  };
+};
+
+const tellNames = ({ names }: Pick<ElementLink, 'names'>): string =>
+  names.length > 0 ? ` (${names.map((item) => item.name).join(', ')})` : '';
+
+/** What exactly a module takes from the shared layer, or who uses what it holds. */
+function tellElements(graph: Graph, index: ModuleIndex, name: string) {
+  const known = elementNames(index, graph);
+  const nameOf = (id: string): string => known(id) ?? pathOf(id);
+  const own = graph.elements.filter((element) => index.nameOf(element.parent) === name);
+  const uses = graph.elementLinks.filter(
+    ({ from }) => !from.startsWith('element:') && index.nameOf(from) === name,
+  );
+  return dropEmpty({
+    uses_elements: uses.map((link) => `${nameOf(link.to)}${tellNames(link)}`).sort(byText),
+    elements: own.map((element) => ({
+      name: element.name,
+      ...dropEmpty({ about: element.description?.text }),
+      used_by: [
+        ...new Set(
+          graph.elementLinks.filter((link) => link.to === element.id).map(({ from }) => nameOf(from)),
+        ),
+      ].sort(byText),
+    })),
+  });
+}
+
 /** Null when there is no such module. */
 export function tellModule(
   { head, config, violations }: Pick<WorkingState, 'head' | 'config' | 'violations'>,
@@ -124,11 +165,13 @@ export function tellModule(
     module: name,
     path: node.path,
     lines: node.loc,
+    ...dropEmpty({ about: descriptionOf(node)?.text }),
     files: head.nodes
       .filter((item) => item.kind === 'file' && index.nameOf(item.id) === name)
       .map((item) => `${item.path} (${item.loc})`),
     uses: tell('to'),
     used_by: tell('from'),
+    ...tellElements(head, index, name),
     ...dropEmpty({
       violations: violations.current
         .filter((item) => isActive(item.violation) && touches(item.violation))
@@ -169,6 +212,13 @@ export function tellChanges({ config, base, head, diff, violations, otherFiles }
       .filter((link) => !other.links.has(`${link.from}\n${link.to}`))
       .map((link) => `${link.from} -> ${link.to}`)
       .sort(byText);
+  const names = [elementNames(after, head), elementNames(before, base)] as const;
+  const nameOf = (id: string): string => names[0](id) ?? names[1](id) ?? pathOf(id);
+  const elementLinks = (status: 'added' | 'removed'): string[] =>
+    diff.elementLinks
+      .filter((change) => change.status === status)
+      .map(({ link, from, to }) => `${nameOf(from)} -> ${nameOf(to)}${tellNames(link)}`)
+      .sort(byText);
   return {
     size: diff.size,
     modules,
@@ -183,6 +233,9 @@ export function tellChanges({ config, base, head, diff, violations, otherFiles }
           return `${status} ${path}${from} (${old?.loc ?? 0} -> ${now?.loc ?? 0})`;
         }),
       other_files: otherFiles?.map(({ path, status }) => `${status} ${path}`),
+      new_element_links: elementLinks('added'),
+      removed_element_links: elementLinks('removed'),
+      changed_descriptions: diff.descriptions.map(({ id }) => nameOf(id)),
     }),
     ...tellViolations(violations, config),
     fixed_violations: violations.resolved.map((violation) => tellViolation(violation, config)),

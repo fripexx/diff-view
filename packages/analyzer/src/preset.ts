@@ -6,7 +6,13 @@ export interface ArchitecturePreset {
   /** Folders that may hold the layers; the one with the most layers wins, ties go to the first. */
   sourceRoots: string[];
   /** From the top layer to the bottom one. */
-  layers: { name: string; sliced: boolean; isDeprecated?: boolean }[];
+  layers: {
+    name: string;
+    sliced: boolean;
+    isDeprecated?: boolean;
+    /** Its folders hold things for everyone, so what they hold is told apart. */
+    isShared?: boolean;
+  }[];
   rules: Rule[];
   /** Modules that a new project starts with, as `layer/module`. */
   starter: string[];
@@ -19,7 +25,7 @@ const fsdLayers = [
   { name: 'widgets', sliced: true },
   { name: 'features', sliced: true },
   { name: 'entities', sliced: true },
-  { name: 'shared', sliced: false },
+  { name: 'shared', sliced: false, isShared: true },
 ];
 const fsdSliced = fsdLayers.filter((layer) => layer.sliced).map((layer) => layer.name);
 const fsdCrossImports: CrossImports = { folder: '@x', layers: ['entities'] };

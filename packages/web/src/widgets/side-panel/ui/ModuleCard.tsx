@@ -4,6 +4,7 @@ import { explore, useExplore } from '@/features/explore';
 import { classNames, inImports, number, signed } from '@/shared/lib';
 import { Icon, Row, Tabs } from '@/shared/ui';
 import { openModule } from '../model/navigate';
+import { Description } from './Description';
 import { FileTree } from './Directories';
 import { ProblemList } from './Problems';
 
@@ -112,6 +113,7 @@ function About({ project, module }: { project: Project; module: ProjectModule })
   const files = [...project.files.values()].filter((file) => file.module === module.id);
   return (
     <>
+      <Description of={module} />
       <h2>Частини, рядків коду</h2>
       {module.parts.map(({ id, name, before, after, status }) => (
         <div className="bar" key={id}>

@@ -1,4 +1,4 @@
-import type { NodeChange } from '@archview/core';
+import type { Description, NodeChange } from '@archview/core';
 import type { ReviewData } from '@archview/server';
 import type { Status } from '@/shared/scene';
 import { describeProblems, type Problem } from './problems';
@@ -44,6 +44,10 @@ export interface ProjectModule {
   movedFrom: { short: string; layer: string } | null;
   similarity: number | null;
   tests: { files: number; loc: number };
+  /** Null when there is no README. Undefined when that is unknown, as for a removed module. */
+  description: Description | null | undefined;
+  /** Only when the branch changes it. */
+  oldDescription: Description | null | undefined;
 }
 
 export interface ProjectLayer {
@@ -99,6 +103,7 @@ interface Entry {
   after: number;
   change: NodeChange | null;
   tests: { files: number; loc: number };
+  description?: Description | null | undefined;
 }
 
 /** Nodes of head and nodes that only base has. */
@@ -110,7 +115,9 @@ function collectEntries({ review }: ReviewData): Entry[] {
       ...{ id: node.id, kind: node.kind, path: node.path, change },
       before: change ? (change.before?.loc ?? 0) : node.loc,
       after: node.loc,
-      tests: node.kind === 'file' ? { files: 0, loc: 0 } : node.tests,
+      ...(node.kind === 'file'
+        ? { tests: { files: 0, loc: 0 } }
+        : { tests: node.tests, description: node.description }),
     };
   });
   for (const change of review.diff.nodes) {
@@ -221,8 +228,9 @@ export function buildProject(data: ReviewData): Project {
     const folder = shorten(path).split('/')[0] ?? '';
     return `layer:${prefix}${folder}`;
   };
+  const oldDescriptions = new Map(diff.descriptions.map(({ id, before }) => [id, before]));
   const modules = new Map<string, ProjectModule>();
-  for (const { id, kind, path, before, after, change, tests } of moduleEntries.values()) {
+  for (const { id, kind, path, before, after, change, tests, description } of moduleEntries.values()) {
     const isLooseLayer = kind === 'layer' && core?.id !== id;
     const own = [...files.values()].filter((file) => file.module === id);
     const parts: Part[] =
@@ -278,7 +286,7 @@ export function buildProject(data: ReviewData): Project {
       status: isLooseLayer ? looseStatus : (change?.status ?? null),
       movedFrom: old === undefined ? null : { short: shorten(old), layer: layerOf(old) },
       similarity: change?.similarity ?? null,
-      tests,
+      ...{ tests, description, oldDescription: oldDescriptions.get(id) },
     });
   }
 

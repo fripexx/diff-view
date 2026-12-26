@@ -83,6 +83,9 @@ export function formatReview(review: Review, rules: readonly Rule[]): string {
 
   const counts = (kind: Review['otherFiles'][number]['kind']): number =>
     otherFiles.filter((file) => file.kind === kind).length;
+  if (diff.descriptions.length > 0) {
+    lines.push('', `Змінені описи з README: ${diff.descriptions.length}`);
+  }
   if (otherFiles.length > 0) {
     lines.push(
       '',

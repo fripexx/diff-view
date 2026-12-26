@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { diffGraphs, diffViolations, type GraphDiff, type ViolationsDiff } from './diff.js';
+import { keepElements } from './elements.js';
 import { indexModules, linkKey, type LayerInfo } from './modules.js';
 import { compare } from './order.js';
 import { ancestry, rollUp } from './rollup.js';
@@ -108,6 +109,12 @@ export function applyOperations(
     if (isGone(edge.from) || cut.has(index.edgeName(edge))) continue;
     (isGone(edge.to) ? dangling : edges).push(edge);
   }
+  const { elements, elementLinks } = keepElements(
+    base,
+    isGone,
+    (from, to) => cut.has(linkKey(index.nameOf(from) ?? '', index.nameOf(to) ?? '')),
+  );
+  const sharedFolders = new Set(base.elements.map((element) => element.parent));
   const idOf = (module: string): string | undefined =>
     planned.get(module) ?? index.modules.get(module)?.id;
   for (const operation of operations) {
@@ -118,6 +125,15 @@ export function applyOperations(
       ...{ from, to, imports: 1, typeImports: 0, dynamicImports: 0 },
       ...{ typeOnly: false, loading: 'static' as const },
     });
+    // A design names folders, not what is inside of them.
+    if (sharedFolders.has(to)) elementLinks.push({ from, to, imports: 1, names: [], typeOnly: false });
+  }
+  for (const operation of operations) {
+    if (operation.type !== 'add-module' && operation.type !== 'describe') continue;
+    const node = nodes.get(idOf(operation.module) ?? '');
+    // The README of a module says more than a note about it.
+    if (!node || node.kind === 'file' || node.description) continue;
+    node.description = operation.about ? { text: operation.about, source: 'draft' } : null;
   }
   edges.sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to));
 
@@ -136,6 +152,7 @@ export function applyOperations(
       (a, b) => compare(a.path, b.path) || compare(a.kind, b.kind),
     ),
     edges,
+    ...{ elements, elementLinks },
     rollups: { modules: rollUp(nodes, edges, 'module'), layers: rollUp(nodes, edges, 'layer') },
     unresolved: base.unresolved.filter(isKept),
     skippedImports: base.skippedImports.filter(isKept),

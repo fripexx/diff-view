@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
   buildGraph,
   compare,
   nodeId,
+  type Description,
   type External,
   type FileImport,
   type FileNode,
@@ -14,10 +14,12 @@ import {
   type SkippedImport,
   type UnresolvedImport,
 } from '@archview/core';
-import { countLines, parseImports } from './imports.js';
+import { collectElements, createElementFinder, type ElementImport } from './elements.js';
+import { countLines, parseImports, type FileExports } from './imports.js';
 import { readJsonObject } from './json.js';
 import { PLATFORMS } from './lookup.js';
 import { containersOf, findSourceRoot, fsdPreset, type ArchitecturePreset } from './preset.js';
+import { firstParagraph, hashOf } from './readme.js';
 import { createResolver } from './resolve.js';
 import { isSourceFile, isTestFile, walk } from './walk.js';
 
@@ -55,8 +57,26 @@ function findVariants(files: string[]): Map<string, Variant> {
   return variants;
 }
 
-const hashOf = (source: string): string =>
-  createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
+/**
+ * README beside the index of a folder, or the only one deeper inside. Several of them describe
+ * parts, and choosing one would be a guess.
+ */
+function describeFolder(
+  root: string,
+  folder: string,
+  readmes: readonly string[],
+  lookDeeper = true,
+): Description | null {
+  const inside = readmes.filter((path) => path.startsWith(`${folder}/`));
+  const own = inside.find((path) => !path.slice(folder.length + 1).includes('/'));
+  const read = (path: string, source: Description['source']): Description | null => {
+    const text = firstParagraph(readFileSync(join(root, path), 'utf8'));
+    return text === null ? null : { text, source, path };
+  };
+  if (own !== undefined) return read(own, 'readme');
+  const [only, ...others] = inside;
+  return lookDeeper && only !== undefined && others.length === 0 ? read(only, 'nested') : null;
+}
 
 export interface ScanOptions {
   preset?: ArchitecturePreset;
@@ -102,7 +122,7 @@ export function scan(
   const root = resolve(path);
   if (!statSync(root).isDirectory()) throw new Error(`Not a directory: ${root}`);
 
-  const { files: paths, tests: testPaths, excluded, manifests, warnings } = walk(
+  const { files: paths, tests: testPaths, readmes, excluded, manifests, warnings } = walk(
     root,
     exclusionsFrom === undefined ? root : resolve(exclusionsFrom),
   );
@@ -110,12 +130,30 @@ export function scan(
   const known = new Set(paths);
   const variants = findVariants(paths);
 
+  const prefix = sourceRoot === null || sourceRoot === '.' ? '' : `${sourceRoot}/`;
+  const [top] = preset.layers;
+  const shared = preset.layers.find((layer) => layer.isShared);
+  const isModule = (kind: GraphInput['containers'][number]['kind'], folder: string): boolean => {
+    const layer = folder.slice(prefix.length).split('/')[0];
+    if (top?.sliced === false && layer === top.name) return kind === 'layer';
+    return kind === 'slice' || (kind === 'segment' && preset.layers.some((item) => item.name === layer && !item.sliced));
+  };
+
   const containers = new Map<string, GraphInput['containers'][number]>();
   const parentOf = (file: string): string | null => {
     let parent: string | null = null;
     for (const { kind, name, path: folder } of containersOf(preset, sourceRoot, file)) {
       const id = nodeId(kind, folder);
-      if (!containers.has(id)) containers.set(id, { id, kind, name, parent, path: folder });
+      if (!containers.has(id)) {
+        // In the shared layer a README deeper inside belongs to one of the elements.
+        const lookDeeper = !shared || !folder.startsWith(`${prefix}${shared.name}/`);
+        containers.set(id, {
+          ...{ id, kind, name, parent, path: folder },
+          ...(isModule(kind, folder)
+            ? { description: describeFolder(root, folder, readmes, lookDeeper) }
+            : {}),
+        });
+      }
       parent = id;
     }
     return parent;
@@ -135,6 +173,21 @@ export function scan(
     isDeclared,
     onWarning: (file, message) => warnings.push({ path: file, message }),
   });
+
+  /** The same container that stands for a module in the roll-ups. */
+  const moduleIdOf = (path: string): string | null => {
+    const [outermost, second] = containersOf(preset, sourceRoot, path);
+    const place = second ?? outermost;
+    return place ? nodeId(place.kind, place.path) : null;
+  };
+  const findShared =
+    shared && sourceRoot !== null
+      ? createElementFinder(`${prefix}${shared.name}`, (path) =>
+          variants.get(path)?.variantOf?.slice('file:'.length),
+        )
+      : null;
+  const sharedImports: ElementImport[] = [];
+  const sharedExports = new Map<string, FileExports>();
 
   const files: FileNode[] = [];
   const imports: FileImport[] = [];
@@ -173,9 +226,10 @@ export function scan(
       hash: hashOf(source),
       ...variants.get(file),
     });
+    if (findShared?.(file)) sharedExports.set(file, parsed.exports);
     for (const message of parsed.errors) warnings.push({ path: file, message });
 
-    for (const { specifier, text, line, typeOnly, dynamic } of parsed.imports) {
+    for (const { specifier, text, line, typeOnly, dynamic, names } of parsed.imports) {
       if (specifier === null) {
         unresolved.push({ from, specifier: text, line, reason: 'not-literal' });
         continue;
@@ -190,6 +244,9 @@ export function scan(
         skippedImports.push({ from, specifier, line, target: target.path, reason: 'outside-root' });
       } else if (known.has(target.path)) {
         imports.push({ from, to: nodeId('file', target.path), typeOnly, dynamic });
+        if (findShared?.(target.path)) {
+          sharedImports.push({ from: file, to: target.path, names, typeOnly });
+        }
       } else {
         const reason = !isSourceFile(target.path)
           ? 'asset'
@@ -207,7 +264,27 @@ export function scan(
     parent: parentOf(file),
   }));
 
+  const found =
+    findShared &&
+    collectElements({
+      ...{ files, imports: sharedImports, find: findShared },
+      moduleOf: moduleIdOf,
+      exportsOf: (path) => sharedExports.get(path),
+      resolve: (from, specifier) => {
+        const target = resolveImport(from, specifier);
+        return target.type === 'file' && known.has(target.path) ? target.path : null;
+      },
+    });
+
   return buildGraph({
+    ...(found && {
+      elementLinks: found.elementLinks,
+      elements: found.elements.map((element) => ({
+        ...element,
+        description:
+          element.kind === 'folder' ? describeFolder(root, element.path, readmes) : null,
+      })),
+    }),
     project: { name: projectName(root, fallbackName ?? basename(root)), preset: preset.name, sourceRoot },
     containers: [...containers.values()],
     files,

@@ -4,9 +4,11 @@ import {
   GRAPH_VERSION,
   parseGraph,
   type ContainerNode,
+  type ElementLink,
   type FileNode,
   type Graph,
   type GraphNode,
+  type SharedElement,
 } from './schema.js';
 
 export interface TestFile {
@@ -20,10 +22,12 @@ export interface GraphInput extends Pick<
   Graph,
   'project' | 'externals' | 'unresolved' | 'skippedImports' | 'excluded' | 'warnings'
 > {
-  containers: Pick<ContainerNode, 'id' | 'kind' | 'name' | 'parent' | 'path'>[];
+  containers: Pick<ContainerNode, 'id' | 'kind' | 'name' | 'parent' | 'path' | 'description'>[];
   files: FileNode[];
   imports: FileImport[];
   tests: TestFile[];
+  elements?: SharedElement[];
+  elementLinks?: ElementLink[];
 }
 
 /** Assembles a graph: totals of containers, aggregated edges, roll-ups, stable order. */
@@ -74,6 +78,8 @@ export function buildGraph(input: GraphInput): Graph {
       modules: rollUp(nodes, edges, 'module'),
       layers: rollUp(nodes, edges, 'layer'),
     },
+    elements: input.elements ?? [],
+    elementLinks: input.elementLinks ?? [],
     externals: input.externals,
     unresolved: input.unresolved,
     skippedImports: input.skippedImports,

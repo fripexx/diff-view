@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compare, type Exclusion } from '@archview/core';
 import ignore, { type Ignore } from 'ignore';
+import { isReadme } from './readme.js';
 import { isObject, readJsonObject, type JsonObject } from './json.js';
 
 export const IGNORE_FILE = '.archviewignore';
@@ -36,6 +37,7 @@ interface Rule {
 export interface WalkResult {
   files: string[];
   tests: string[];
+  readmes: string[];
   excluded: Exclusion[];
   /** Dependency names by folder of each package.json; '' is the root. */
   manifests: Map<string, Set<string>>;
@@ -98,6 +100,7 @@ export function walk(root: string, rulesRoot = root): WalkResult {
   const result: WalkResult = {
     files: [],
     tests: [],
+    readmes: [],
     excluded: [],
     manifests: new Map(),
     rules: new Set(),
@@ -178,9 +181,14 @@ export function walk(root: string, rulesRoot = root): WalkResult {
     for (const entry of entries.sort((a, b) => compare(a.name, b.name))) {
       const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
       const isDirectory = entry.isDirectory();
-      if (!isDirectory && !(entry.isFile() && isSourceFile(path))) continue;
+      const isText = entry.isFile() && isReadme(path);
+      if (!isDirectory && !isText && !(entry.isFile() && isSourceFile(path))) continue;
 
       const { ignored, rule } = rules.test(isDirectory ? `${path}/` : path);
+      if (isText) {
+        if (!ignored) result.readmes.push(path);
+        continue;
+      }
       if (ignored) {
         const source = (rule?.mark ?? 'default') as Source;
         const counted =

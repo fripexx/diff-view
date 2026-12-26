@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+  descriptionChangeSchema,
+  diffElements,
+  elementChangeSchema,
+  elementLinkChangeSchema,
+} from './elements.js';
 import { compare } from './order.js';
 import { rollUp } from './rollup.js';
 import { violationSchema, type Violation } from './rules.js';
@@ -88,6 +94,11 @@ export const graphDiffSchema = z.strictObject({
     layers: z.array(edgeChangeSchema),
   }),
   moves: z.array(moveSchema),
+  /** Parts of the shared layer. More exact than `nodes` and `edges`, and not counted among them. */
+  elements: z.array(elementChangeSchema),
+  elementLinks: z.array(elementLinkChangeSchema),
+  /** Other words about the same module. Not a change of the architecture. */
+  descriptions: z.array(descriptionChangeSchema),
 });
 export type GraphDiff = z.infer<typeof graphDiffSchema>;
 
@@ -287,6 +298,7 @@ export function diffGraphs(base: Graph, head: Graph, moves: readonly Move[] = []
       layers: edgesAt('layer'),
     },
     moves: [...moves],
+    ...diffElements(base, head, moves),
   };
 }
 

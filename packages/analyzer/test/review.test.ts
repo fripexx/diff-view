@@ -123,6 +123,45 @@ describe('review', () => {
     expect(compare().violations).toEqual({ current: [], resolved: [] });
   });
 
+  it('tells apart links to elements, their changes and new words about them', () => {
+    const { git, commit, compare } = createRepository({
+      'tsconfig.json': TSCONFIG,
+      'src/shared/ui/index.ts': `export * from './Text'; export * from './Icon';`,
+      'src/shared/ui/Text/index.ts': 'export const Text = 1;',
+      'src/shared/ui/Icon/index.ts': LINES,
+      'src/pages/home/index.ts': `import { Text } from '@/shared/ui';`,
+      'src/pages/home/README.md': '# home\n\nПерша сторінка.',
+    });
+    git('checkout', '-q', '-b', 'feature');
+    commit({ 'src/pages/home/README.md': '# home\r\n\r\nГоловна сторінка.\r\n' });
+    const words = compare();
+    expect([words.diff.nodes, words.diff.edges.files, words.diff.elements]).toEqual([[], [], []]);
+    expect(words.diff.descriptions).toMatchObject([
+      {
+        id: 'slice:src/pages/home',
+        before: { text: 'Перша сторінка.' },
+        after: { text: 'Головна сторінка.', path: 'src/pages/home/README.md' },
+      },
+    ]);
+
+    commit({
+      'src/shared/ui/index.ts': `export * from './Text'; export * from './Sign';`,
+      'src/shared/ui/Icon/index.ts': null,
+      'src/shared/ui/Sign/index.ts': `${LINES}\nexport const more = 1;`,
+      'src/pages/home/index.ts': `import { line1 } from '@/shared/ui';`,
+    });
+    const { diff } = compare();
+    // The folder of the elements is used as before, only not the same things.
+    expect(diff.edges.modules).toEqual([]);
+    expect(diff.elements.map(({ id, status, before }) => [id, status, before?.name])).toEqual([
+      ['element:src/shared/ui/Sign', 'moved', 'Icon'],
+    ]);
+    expect(diff.elementLinks.map(({ to, status, link }) => [to, status, link.names])).toEqual([
+      ['element:src/shared/ui/Sign', 'added', [{ name: 'line1', typeOnly: false }]],
+      ['element:src/shared/ui/Text', 'removed', [{ name: 'Text', typeOnly: false }]],
+    ]);
+  });
+
   it('says where to look when the branch is merged already', () => {
     const { git, commit, compare } = createRepository({ 'src/shared/lib/a.ts': 'a' });
     git('checkout', '-q', '-b', 'feature');
@@ -152,7 +191,7 @@ describe('review', () => {
     const result = compare({ base: 'HEAD' });
     expect(result.diff.head.nodes.some((node) => node.path === path)).toBe(true);
     expect(state()).toEqual(before);
-    expect(readdirSync(join(cacheFolder, 'v1'))).toEqual([git('rev-parse', 'HEAD')]);
+    expect(readdirSync(join(cacheFolder, 'v2'))).toEqual([git('rev-parse', 'HEAD')]);
   });
 
   it('explains unknown refs', () => {

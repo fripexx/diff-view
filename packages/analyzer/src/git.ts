@@ -3,10 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync }
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Rename } from '@archview/core';
+import { isReadme } from './readme.js';
 import { isSourceFile } from './walk.js';
 
 /** Part of the cache path: raise it when the way commits are unpacked changes. */
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const MAX_OUTPUT = 2 ** 30;
 
 export interface FileStatus {
@@ -83,7 +84,7 @@ export function* readTar(tar: Buffer): Generator<UnpackedFile> {
 
 /** Only these are ever read; of other files the scanner needs just the names. */
 const isContentNeeded = (path: string): boolean =>
-  isSourceFile(path) || /(?:\.json|\.ya?ml|\.gitignore|\.archviewignore)$/.test(path);
+  isSourceFile(path) || isReadme(path) || /(?:\.json|\.ya?ml|\.gitignore|\.archviewignore)$/.test(path);
 
 export const defaultCacheFolder = (): string =>
   process.env['ARCHVIEW_CACHE'] ?? join(homedir(), '.cache', 'archview');
