@@ -14,7 +14,9 @@ import { parseYaml } from './yaml.js';
 export function emptyProject(preset: ArchitecturePreset, name: string): Graph {
   const [first] = preset.layers;
   // A top layer without slices is a module itself, so it has to be planned like the others.
-  const layers = preset.layers.filter((layer) => layer !== first || layer.sliced);
+  const layers = preset.layers.filter(
+    (layer) => (layer !== first || layer.sliced) && layer.isDeprecated !== true,
+  );
   return buildGraph({
     project: { name, preset: preset.name, sourceRoot: 'src' },
     containers: layers.map((layer) => ({

@@ -6,7 +6,7 @@ export interface ArchitecturePreset {
   /** Folders that may hold the layers; the one with the most layers wins, ties go to the first. */
   sourceRoots: string[];
   /** From the top layer to the bottom one. */
-  layers: { name: string; sliced: boolean }[];
+  layers: { name: string; sliced: boolean; isDeprecated?: boolean }[];
   rules: Rule[];
   /** Modules that a new project starts with, as `layer/module`. */
   starter: string[];
@@ -14,7 +14,7 @@ export interface ArchitecturePreset {
 
 const fsdLayers = [
   { name: 'app', sliced: false },
-  { name: 'processes', sliced: true },
+  { name: 'processes', sliced: true, isDeprecated: true },
   { name: 'pages', sliced: true },
   { name: 'widgets', sliced: true },
   { name: 'features', sliced: true },

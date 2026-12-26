@@ -1,10 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ReviewData, Steps } from '@archview/server';
+import type { DraftData, ReviewData, Steps } from '@archview/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BASE, createShelf, HEAD } from '../../../fixtures/shelf.js';
 import { createReviews } from '../../server/src/http/reviews.js';
+import { createApp } from '../../server/src/http/app.js';
 import { applicationLevel, moduleLevel, type Level } from '@/entities/review/model/levels';
 import { buildProject, type Project } from '@/entities/review/model/project';
 import { commitTimeline } from '@/entities/review/model/timeline';
@@ -157,5 +158,61 @@ describe('timeline', () => {
     expect(first).toBeGreaterThan(1);
     expect(timeline.block(block, (first - 1) / steps.length)).toBe(0);
     expect(timeline.block(block, first / steps.length)).toBe(1);
+  });
+});
+
+describe('draft', () => {
+  const askDraft = async (action: unknown): Promise<Project> => {
+    const app = createApp({
+      ...{ path: join(folder, 'shelf'), base: BASE, head: HEAD, port: () => 1 },
+      cacheFolder: join(folder, 'cache'),
+    });
+    const host = '127.0.0.1:1';
+    const response = await app.request('/api/draft', {
+      method: 'POST',
+      headers: { host, origin: `http://${host}` },
+      body: JSON.stringify(action),
+    });
+    return buildProject(((await response.json()) as DraftData).review);
+  };
+
+  it('gives planned blocks a size and marks a broken rule', async () => {
+    const draft = await askDraft({
+      type: 'apply',
+      operations: [
+        { type: 'add-module', module: 'entities/wish' },
+        { type: 'add-link', from: 'entities/wish', to: 'pages/home' },
+      ],
+    });
+    const { scene } = applicationLevel(draft, { canAdd: true });
+    const block = scene.blocks.find((item) => item.id === 'slice:src/entities/wish');
+    expect(block?.status).toBe('added');
+    expect(block?.slabs.every((slab) => slab.after > 0 && slab.before === 0)).toBe(true);
+    expect(scene.links.find((link) => link.from === block?.id)).toMatchObject({
+      status: 'added',
+      bad: true,
+    });
+  });
+
+  it('shows a removed module as an outline with the links that are left', async () => {
+    const draft = await askDraft({
+      type: 'apply',
+      operations: [{ type: 'remove-module', module: 'entities/book' }],
+    });
+    const module = [...draft.modules.values()].find((item) => item.short === 'entities/book');
+    expect(module?.status).toBe('removed');
+    const left = draft.moduleLinks.filter((link) => link.to === module?.id);
+    expect(left.length).toBeGreaterThan(0);
+    expect(left.every((link) => link.status === 'removed' && link.problems.length > 0)).toBe(true);
+  });
+
+  it('shows empty layers of a new project', async () => {
+    const draft = await askDraft({ type: 'open', base: { type: 'new', preset: 'fsd' } });
+    const names = ['app', 'pages', 'widgets', 'features', 'entities', 'shared'];
+    expect(draft.layers.map((layer) => layer.name)).toEqual(names);
+    expect(draft.layers[0]?.isCore).toBe(true);
+    expect(applicationLevel(draft, { canAdd: true }).scene.floors.map((floor) => floor.canAdd)).toEqual(
+      [false, true, true, true, true, true],
+    );
   });
 });

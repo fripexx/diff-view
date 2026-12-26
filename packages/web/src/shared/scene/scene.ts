@@ -232,6 +232,8 @@ export function createScene({ stage, labels, state: initial, events }: SceneOpti
       const blockPlace = place.blocks.get(block.id);
       if (!floorPlace || !blockPlace) continue;
       const label = createLabel('lab', block.label);
+      // Takes clicks only while linking: names of hidden blocks are visible then.
+      label.addEventListener('click', () => events.onPick(block.id));
       blocks.set(block.id, createBlockView(block, floorPlace, blockPlace, scale, world, label));
     }
     links = [];
@@ -438,6 +440,7 @@ export function createScene({ stage, labels, state: initial, events }: SceneOpti
     frame.color.copy(colors.frame);
     ringMaterial.color.copy(colors.ghost);
     shade.opacity = palette.isDark() ? 0.26 : 0.1;
+    labels.classList.toggle('linking', state.linking);
     trunk.visible = !state.allLinks && blocks.size > 0;
     for (const view of blocks.values()) {
       view.lit = isLit(view, near);

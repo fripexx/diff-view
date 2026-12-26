@@ -268,7 +268,9 @@ export function evaluateDraft(
   { layers, rules, exceptions = [] }: DraftRules,
 ): DraftResult {
   const { graph, dangling } = applyOperations(base, operations, layers);
-  const unfinished = dangling.map(
+  // One message for a pair of modules says as much as a message for every file.
+  const nodes = new Map(base.nodes.map((node) => [node.id, node]));
+  const unfinished = rollUp(nodes, dangling, 'module').map(
     ({ from, to, imports, typeOnly }): Violation => ({
       type: 'import',
       rule: removedModuleRule.id,

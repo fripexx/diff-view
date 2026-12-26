@@ -1,10 +1,12 @@
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { CONFIG_FILE, loadConfig, presets, review, scan } from '@archview/analyzer';
-import { checkGraph } from '@archview/core';
+import { CONFIG_FILE, formatPlan, loadConfig, openReview, scan } from '@archview/analyzer';
+import { checkGraph, isPlanMet } from '@archview/core';
 import { countActive, formatCheck } from './check-summary.js';
 import { openBrowser, startServer } from './http/serve.js';
+import { formatComparison, formatPlans } from './plan-summary.js';
+import { findPlan, openProject } from './project.js';
 import { formatReview } from './review-summary.js';
 import { formatSummary } from './summary.js';
 
@@ -12,20 +14,26 @@ const USAGE = `Використання:
   archview scan <шлях> [--out <файл>]
   archview check <шлях> [--config <файл>] [--out <файл>]
   archview diff <шлях> [--base <гілка>] [--head <гілка>] [--config <файл>] [--out <файл>]
-  archview open <шлях> [--base <гілка>] [--head <гілка>] [--config <файл>] [--port <номер>] [--no-open]
+  archview open <шлях> [--base <гілка>] [--head <гілка>] [--config <файл>] [--mode <режим>] [--port <номер>] [--no-open]
+  archview plan <шлях> [--plan <номер>] [--out <файл>]
+  archview compare <шлях> [--plan <номер>] [--base <гілка>] [--head <гілка>] [--out <файл>]
 
   scan    граф архітектури
   check   правила архітектури; код виходу 1, якщо є помилки
   diff    що змінилося в head відносно спільного предка з base
-  open    екран ревʼю в браузері, доступний лише з цього компʼютера; зупинити: Ctrl+C
+  open    екран у браузері, доступний лише з цього компʼютера; зупинити: Ctrl+C
+  plan    збережені плани архітектури; з --plan показує один, з --out записує його у файл
+  compare чи робить гілка те, що в плані, типово в останньому; код виходу 1, якщо ні
 
   <шлях>            папка проєкту; інструмент її лише читає
   --base <гілка>    гілка або коміт, типово main
   --head <гілка>    гілка або коміт, типово поточний коміт
   --config <файл>   інший файл замість ${CONFIG_FILE} у проєкті
-  --out <файл>      записати результат у JSON
+  --out <файл>      записати результат у JSON, а план у YAML
   --port <номер>    порт екрана, типово 4400 або вільний
   --no-open         не відкривати браузер, лише показати адресу
+  --mode <режим>    що відкрити першим: review або design
+  --plan <номер>    номер збереженого плану або шлях до spec.yaml
   --help            ця довідка`;
 
 /** Options that each command understands besides --help. */
@@ -33,7 +41,9 @@ const COMMANDS: Record<string, readonly string[]> = {
   scan: ['out'],
   check: ['config', 'out'],
   diff: ['base', 'head', 'config', 'out'],
-  open: ['base', 'head', 'config', 'port', 'no-open'],
+  open: ['base', 'head', 'config', 'port', 'no-open', 'mode'],
+  plan: ['base', 'config', 'plan', 'out'],
+  compare: ['base', 'head', 'config', 'plan', 'out'],
 };
 
 class UsageError extends Error {}
@@ -49,6 +59,8 @@ function readArguments(args: string[]) {
         config: { type: 'string' },
         out: { type: 'string', short: 'o' },
         port: { type: 'string' },
+        mode: { type: 'string' },
+        plan: { type: 'string' },
         'no-open': { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
@@ -58,12 +70,15 @@ function readArguments(args: string[]) {
   }
 }
 
-function save(file: string | undefined, value: unknown): void {
-  if (file === undefined) return;
+function saveText(file: string, text: string): void {
   const out = resolve(file);
   mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, `${JSON.stringify(value, null, 2)}\n`);
+  writeFileSync(out, text);
   console.log(`Записано: ${out}`);
+}
+
+function save(file: string | undefined, value: unknown): void {
+  if (file !== undefined) saveText(file, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 async function run(args: string[]): Promise<void> {
@@ -88,7 +103,10 @@ async function run(args: string[]): Promise<void> {
   }
 
   if (command === 'open') {
-    const { base = 'main', head = 'HEAD', config, port } = values;
+    const { base = 'main', head = 'HEAD', config, port, mode = 'review' } = values;
+    if (mode !== 'review' && mode !== 'design') {
+      throw new UsageError(`Режим має бути review або design: ${mode}`);
+    }
     if (port !== undefined && !/^\d{1,5}$/.test(port)) {
       throw new UsageError(`Порт має бути числом: ${port}`);
     }
@@ -96,8 +114,9 @@ async function run(args: string[]): Promise<void> {
       { path, base, head, ...(config === undefined ? {} : { config }) },
       port === undefined ? undefined : Number(port),
     );
-    console.log(`Екран: ${server.url}\nЗупинити: Ctrl+C`);
-    if (!values['no-open']) openBrowser(server.url);
+    const url = mode === 'design' ? `${server.url}?mode=design` : server.url;
+    console.log(`Екран: ${url}\nЗупинити: Ctrl+C`);
+    if (!values['no-open']) openBrowser(url);
     return;
   }
 
@@ -108,7 +127,23 @@ async function run(args: string[]): Promise<void> {
     save(values.out, result);
   };
 
-  if (command === 'scan') {
+  if (command === 'plan' || command === 'compare') {
+    const { base = 'main', head = 'HEAD', config } = values;
+    const project = openProject({ path, base, ...(config === undefined ? {} : { config }) });
+    const design = project.design();
+    if (command === 'compare') {
+      const { id } = project.reviews.review(base, head);
+      const comparison = design.compare(findPlan(design, values.plan), project.reviews.opened(id)!);
+      finish(formatComparison(comparison), comparison);
+      if (!isPlanMet(comparison)) process.exitCode = 1;
+    } else if (values.plan === undefined && values.out === undefined) {
+      console.log(formatPlans(design.plans(), design.folder));
+    } else {
+      const text = formatPlan(findPlan(design, values.plan));
+      if (values.out === undefined) console.log(text.trimEnd());
+      else saveText(values.out, text);
+    }
+  } else if (command === 'scan') {
     const graph = scan(path);
     finish(formatSummary(graph), graph);
   } else if (command === 'check') {
@@ -119,13 +154,12 @@ async function run(args: string[]): Promise<void> {
     if (countActive(result.violations, 'error') > 0) process.exitCode = 1;
   } else {
     const { base, head, config } = values;
-    const result = review(path, {
+    const opened = openReview(path, {
       ...(base === undefined ? {} : { base }),
       ...(head === undefined ? {} : { head }),
       ...(config === undefined ? {} : { config }),
     });
-    const rules = presets.get(result.diff.head.project.preset)?.rules ?? [];
-    finish(formatReview(result, rules), result);
+    finish(formatReview(opened.review, opened.config.rules), opened.review);
   }
 }
 

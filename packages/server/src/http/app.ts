@@ -8,10 +8,10 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
-import { createDesign, designRules, type Design, type DesignView } from '../design/design.js';
+import { designRules, type Design, type DesignView } from '../design/design.js';
+import { openProject } from '../project.js';
 import type { DraftAction, DraftData, PlanData, PlanList, ProjectInfo } from './contract.js';
 import { guard } from './guard.js';
-import { createReviews } from './reviews.js';
 
 /** The built screen, packages/web/dist. */
 export const WEB_FOLDER = fileURLToPath(new URL('../../../web/dist', import.meta.url));
@@ -98,11 +98,7 @@ function toDraftData(view: DesignView): DraftData {
 
 export function createApp({ path, base, head, port, webFolder = WEB_FOLDER, ...options }: AppOptions) {
   const app = new Hono();
-  const reviews = createReviews(path, options);
-  // Opened on the first request, so a review does not need the cache of drafts.
-  let design: Design | undefined;
-  const getDesign = (): Design =>
-    (design ??= createDesign(path, { ...options, base, openCommit: reviews.openCommit }));
+  const { reviews, design: getDesign } = openProject({ path, base, ...options });
   const missing = { error: 'Такого файлу немає у двох версіях, які порівнюються' };
 
   app.use(guard(port));

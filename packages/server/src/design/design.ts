@@ -149,8 +149,8 @@ export function createDesign(path: string, { base: ref, cacheFolder, openCommit 
     return found;
   };
 
-  const headOf = (draft: Draft, { preset }: ArchitectureConfig, number: number, created: string): PlanHead => ({
-    ...{ number, project: name, created, preset: preset.name },
+  const headOf = (draft: Draft, { graph, config }: Foundation, number: number, created: string): PlanHead => ({
+    ...{ number, project: graph.project.name, created, preset: config.preset.name },
     base:
       draft.base.type === 'project'
         ? { ref: draft.base.ref, commit: draft.base.commit }
@@ -160,10 +160,10 @@ export function createDesign(path: string, { base: ref, cacheFolder, openCommit 
   /** A plan stays the same when its branch moves on, so the commit is not compared. */
   const findSaved = (
     draft: Draft,
-    config: ArchitectureConfig,
+    found: Foundation,
     operations: Operation[],
   ): number | null => {
-    const head = headOf(draft, config, 1, '-');
+    const head = headOf(draft, found, 1, '-');
     const content = (steps: Operation[]): string => JSON.stringify(toPlan(head, steps));
     const layersOf = ({ base }: Pick<Plan, 'base'>): string =>
       'new' in base ? base.layers.join() : PROJECT;
@@ -181,7 +181,8 @@ export function createDesign(path: string, { base: ref, cacheFolder, openCommit 
   const describe = (state: DesignState): DesignView => {
     const draft = state.drafts[state.active]!;
     const operations = currentOf(draft);
-    const { graph, config, opened } = foundation(draft.base);
+    const found = foundation(draft.base);
+    const { graph, config, opened } = found;
     const { preset, rules, exceptions } = config;
     return {
       ...evaluateDraft(graph, operations, { layers: preset.layers, rules, exceptions }),
@@ -191,7 +192,7 @@ export function createDesign(path: string, { base: ref, cacheFolder, openCommit 
       canUndo: draft.position > 0,
       canRedo: draft.position < draft.history.length - 1,
       dropped: draft.dropped,
-      savedAs: findSaved(draft, config, operations),
+      savedAs: findSaved(draft, found, operations),
     };
   };
 
@@ -288,10 +289,10 @@ export function createDesign(path: string, { base: ref, cacheFolder, openCommit 
       if (operations.length === 0) throw new DraftError('Чернетка порожня, фіксувати нічого');
       const state = store.read();
       const draft = state.drafts[state.active]!;
-      const { config } = foundation(draft.base);
+      const found = foundation(draft.base);
       const created = new Date().toISOString();
       return store.addPlan((number) =>
-        toPlan(headOf(draft, config, number, created), currentOf(draft)),
+        toPlan(headOf(draft, found, number, created), currentOf(draft)),
       ).number;
     },
     readPlan,

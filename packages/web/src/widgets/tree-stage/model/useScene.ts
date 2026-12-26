@@ -63,9 +63,11 @@ export function useScene(
 
   const scene = useRef<SceneHandle | null>(null);
   const current = useRef<Level | null>(null);
-  const previous = useRef<{ module: string | null; layer: string | null; isDesign: boolean | null }>(
-    { module, layer, isDesign: null },
-  );
+  const previous = useRef<{ module: string | null; layer: string | null; draft: string | null }>({
+    ...{ module, layer, draft: null },
+  });
+  /** What the draft stands on; null outside of design. */
+  const draft = isDesign && project ? `${project.data.base} ${project.data.layers.join()}` : null;
   const [hasFailed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -127,14 +129,15 @@ export function useScene(
     current.current = level;
     scene.current.setState(toSceneState(useExplore.getState(), level));
     // A step of a draft changes the tree on the spot; other levels are flown to.
-    const isSamePlace = previous.current.isDesign && isDesign && previous.current.module === module;
+    const isSamePlace =
+      draft !== null && previous.current.draft === draft && previous.current.module === module;
     scene.current.setModel(level.scene, {
       from: previous.current.module,
-      keepCamera: isSamePlace === true,
+      keepCamera: isSamePlace,
     });
-    previous.current = { ...previous.current, module, isDesign };
+    previous.current = { ...previous.current, module, draft };
     // Another module means another level, so `module` changes together with it.
-  }, [level, module, isDesign]);
+  }, [level, module, draft]);
 
   useEffect(() => {
     if (!project || !level) return;
