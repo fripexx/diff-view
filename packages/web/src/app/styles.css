@@ -151,3 +151,4 @@ details.more{margin:16px 0 0;border:1px solid var(--line);border-radius:6px}deta
 .btn.file{display:inline-flex;align-items:center;margin:8px 0 0 -8px;cursor:pointer;position:relative}.btn.file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.btn.file:focus-within{outline:2px solid var(--link)}
 .note code{overflow-wrap:anywhere}
 #labels.linking .lab{pointer-events:auto;cursor:pointer}
+@media(max-width:560px){.many .extra,.many .keep>span{display:none}.many .keep{padding:0 8px}}

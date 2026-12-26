@@ -1,5 +1,6 @@
 import { editDraft, UndoButtons, useDraft } from '@/features/edit-draft';
 import { explore, useExplore } from '@/features/explore';
+import { classNames } from '@/shared/lib';
 import type { SceneState, ViewAngle } from '@/shared/scene';
 import { Icon, Popover, Segmented } from '@/shared/ui';
 import { Legend } from './Legend';
@@ -160,9 +161,9 @@ function AddButton() {
     editDraft.startAdding(layer.name);
   };
   return (
-    <button className="b pri keep" onClick={add}>
+    <button className="b pri" aria-label="Додати блок" onClick={add}>
       <Icon name="plus" />
-      Додати блок
+      <span className="tx">Додати блок</span>
     </button>
   );
 }
@@ -171,7 +172,7 @@ export function Toolbar() {
   const { isFlat, onlyChanged, isPanelOpen, mode } = useExplore();
   const panelTitle = isPanelOpen ? 'Сховати панель' : 'Показати панель';
   return (
-    <div className="tools">
+    <div className={classNames('tools', mode === 'design' && 'many')}>
       {mode === 'design' && (
         <>
           <AddButton />
@@ -180,7 +181,7 @@ export function Toolbar() {
       )}
       <LensMenu />
       <button
-        className="b"
+        className="b extra"
         aria-pressed={onlyChanged}
         title="Сховати модулі, яких гілка не торкається ні прямо, ні через сусідів"
         aria-label="Лише змінене й сусіди"
