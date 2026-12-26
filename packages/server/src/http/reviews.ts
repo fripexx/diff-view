@@ -42,7 +42,15 @@ export function createReviews(
     return { id, entry, merged: beforeMerge !== null };
   };
 
+  /** One version on its own. */
+  const openCommit = (commit: string): OpenedReview =>
+    entries.get(`${commit}-${commit}`)?.opened ?? open(commit, commit).entry.opened;
+
   return {
+    openCommit,
+    /** Null for a pair that was never opened. */
+    opened: (id: string): OpenedReview | null => entries.get(id)?.opened ?? null,
+
     /** `HEAD` when no branch is checked out. */
     currentBranch: repository.currentBranch,
 

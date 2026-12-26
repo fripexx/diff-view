@@ -16,6 +16,7 @@
     "@archview/analyzer": "workspace:*",
     "@archview/core": "workspace:*",
     "@hono/node-server": "^2.2.0",
-    "hono": "^5.0.5"
+    "hono": "^5.0.5",
+    "zod": "^4.6.7"
   }
 }

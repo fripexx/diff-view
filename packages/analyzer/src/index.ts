@@ -16,6 +16,7 @@ export {
 export { defaultCacheFolder, openRepository, type Branch, type Commit, type DiffLine } from './git.js';
 export {
   openReview,
+  REVIEW_VERSION,
   review,
   reviewSchema,
   type OpenedReview,

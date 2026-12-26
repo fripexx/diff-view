@@ -1,6 +1,8 @@
 /** What the server and the screen say to each other. */
 import type { Branch, Commit, DiffLine, ImportSite, Review, ReviewStep } from '@archview/analyzer';
-import type { Rule } from '@archview/core';
+import type { Operation, PlanComparison, Rule } from '@archview/core';
+import type { DesignBase, LinkTarget, PlanInfo } from '../design/design.js';
+import type { Draft } from '../design/store.js';
 
 export interface ProjectInfo {
   name: string;
@@ -48,6 +50,50 @@ export interface FileData {
   head: FileVersion | null;
   lines: DiffLine[];
 }
+
+/** What a person or an agent can do with the draft. */
+export type DraftAction =
+  | { type: 'apply'; operations: Operation[] }
+  | { type: 'undo' | 'redo' | 'clear' }
+  | { type: 'open'; base: DesignBase }
+  | { type: 'open-plan'; plan: number }
+  /** Text of a spec.yaml from anywhere. */
+  | { type: 'import-plan'; text: string };
+
+export interface PresetInfo {
+  name: string;
+  layers: string[];
+}
+
+export interface DraftData {
+  /** Grows with every change, also with those made outside of this page. */
+  revision: number;
+  base: Draft['base'];
+  operations: Operation[];
+  canUndo: boolean;
+  canRedo: boolean;
+  /** Steps that were left out, because the project has changed. */
+  dropped: Operation[];
+  savedAs: number | null;
+  /** The draft as if it were a branch, so it is shown by the same tree. */
+  review: ReviewData;
+}
+
+export type Targets = LinkTarget[];
+
+export interface PlanData extends PlanInfo {
+  text: string;
+  /** Where it is saved. */
+  file: string;
+}
+
+export interface PlanList {
+  plans: PlanInfo[];
+  /** Styles that a new project can start with. */
+  presets: PresetInfo[];
+}
+
+export type { LinkTarget, PlanComparison, PlanInfo };
 
 export interface ApiError {
   error: string;

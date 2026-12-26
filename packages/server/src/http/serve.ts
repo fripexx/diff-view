@@ -39,7 +39,11 @@ export async function startServer(
   return {
     port,
     url: `http://127.0.0.1:${port}/`,
-    close: () => new Promise((done) => server.close(() => done())),
+    close: () => new Promise((done) => {
+        server.close(() => done());
+        // Pages keep a connection for news about the draft.
+        if ('closeAllConnections' in server) server.closeAllConnections();
+      }),
   };
 }
 
