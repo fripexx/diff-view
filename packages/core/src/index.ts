@@ -2,6 +2,7 @@ export * from './build.js';
 export * from './cycles.js';
 export * from './diff.js';
 export * from './draft.js';
+export * from './explain.js';
 export * from './modules.js';
 export * from './order.js';
 export * from './plan.js';

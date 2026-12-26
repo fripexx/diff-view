@@ -1,9 +1,14 @@
-import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { CONFIG_FILE, formatPlan, loadConfig, openReview, scan } from '@archview/analyzer';
 import { checkGraph, isPlanMet } from '@archview/core';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { checkEdit, toHookOutput } from './claude/hook.js';
+import { createMcpServer } from './claude/mcp.js';
+import { formatSettings } from './claude/settings.js';
 import { countActive, formatCheck } from './check-summary.js';
+import { factsOf } from './design/design.js';
 import { openBrowser, startServer } from './http/serve.js';
 import { formatComparison, formatPlans } from './plan-summary.js';
 import { findPlan, openProject } from './project.js';
@@ -17,6 +22,9 @@ const USAGE = `Використання:
   archview open <шлях> [--base <гілка>] [--head <гілка>] [--config <файл>] [--mode <режим>] [--port <номер>] [--no-open]
   archview plan <шлях> [--plan <номер>] [--out <файл>]
   archview compare <шлях> [--plan <номер>] [--base <гілка>] [--head <гілка>] [--out <файл>]
+  archview claude <шлях> [--base <гілка>]
+  archview mcp <шлях> [--base <гілка>] [--config <файл>]
+  archview hook <шлях> [--base <гілка>] [--config <файл>]
 
   scan    граф архітектури
   check   правила архітектури; код виходу 1, якщо є помилки
@@ -24,6 +32,9 @@ const USAGE = `Використання:
   open    екран у браузері, доступний лише з цього компʼютера; зупинити: Ctrl+C
   plan    збережені плани архітектури; з --plan показує один, з --out записує його у файл
   compare чи робить гілка те, що в плані, типово в останньому; код виходу 1, якщо ні
+  claude  надрукувати налаштування для Claude Code; нічого не встановлює
+  mcp     MCP-сервер для Claude Code через стандартні потоки
+  hook    перевірка після правки файлу; подію PostToolUse читає зі стандартного вводу
 
   <шлях>            папка проєкту; інструмент її лише читає
   --base <гілка>    гілка або коміт, типово main
@@ -43,6 +54,9 @@ const COMMANDS: Record<string, readonly string[]> = {
   diff: ['base', 'head', 'config', 'out'],
   open: ['base', 'head', 'config', 'port', 'no-open', 'mode'],
   plan: ['base', 'config', 'plan', 'out'],
+  claude: ['base'],
+  mcp: ['base', 'config'],
+  hook: ['base', 'config'],
   compare: ['base', 'head', 'config', 'plan', 'out'],
 };
 
@@ -120,6 +134,22 @@ async function run(args: string[]): Promise<void> {
     return;
   }
 
+  if (command === 'claude') {
+    console.log(formatSettings(path, values.base ?? 'main'));
+    return;
+  }
+  if (command === 'mcp' || command === 'hook') {
+    const { base = 'main', config } = values;
+    const options = { path, base, ...(config === undefined ? {} : { config }) };
+    if (command === 'mcp') {
+      serveStdio(() => createMcpServer(options));
+      return;
+    }
+    const reason = checkEdit(JSON.parse(readFileSync(0, 'utf8')), options);
+    if (reason !== null) console.log(toHookOutput(reason));
+    return;
+  }
+
   const started = performance.now();
   const finish = (summary: string, result: unknown): void => {
     const elapsed = performance.now() - started;
@@ -133,7 +163,10 @@ async function run(args: string[]): Promise<void> {
     const design = project.design();
     if (command === 'compare') {
       const { id } = project.reviews.review(base, head);
-      const comparison = design.compare(findPlan(design, values.plan), project.reviews.opened(id)!);
+      const comparison = design.compare(
+        findPlan(design, values.plan),
+        factsOf(project.reviews.opened(id)!),
+      );
       finish(formatComparison(comparison), comparison);
       if (!isPlanMet(comparison)) process.exitCode = 1;
     } else if (values.plan === undefined && values.out === undefined) {
@@ -168,5 +201,6 @@ try {
 } catch (error) {
   const usage = error instanceof UsageError;
   console.error(`Помилка: ${(error as Error).message}${usage ? `\n\n${USAGE}` : ''}`);
-  process.exitCode = 2;
+  // Claude Code would take 2 from a hook for a violation; 1 only shows the text to the person.
+  process.exitCode = process.argv[2] === 'hook' ? 1 : 2;
 }

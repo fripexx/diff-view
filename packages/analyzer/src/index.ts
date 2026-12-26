@@ -25,5 +25,6 @@ export {
   type ReviewStep,
   type Side,
 } from './review.js';
+export { readWorking, type WorkingOptions, type WorkingState } from './working.js';
 export { importSites, scan, type ImportSite, type ScanOptions } from './scan.js';
-export { DEFAULT_EXCLUDES, IGNORE_FILE } from './walk.js';
+export { DEFAULT_EXCLUDES, IGNORE_FILE, isSourceFile, isTestFile } from './walk.js';

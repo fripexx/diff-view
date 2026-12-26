@@ -92,7 +92,7 @@ export const defaultCacheFolder = (): string =>
 export function openRepository(folder: string, cacheFolder = defaultCacheFolder()) {
   const git = (...args: string[]): Buffer => {
     try {
-      return execFileSync('git', ['-C', folder, ...args], {
+      return execFileSync('git', ['--no-optional-locks', '-C', folder, ...args], {
         maxBuffer: MAX_OUTPUT,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' },
@@ -145,10 +145,11 @@ export function openRepository(folder: string, cacheFolder = defaultCacheFolder(
     return join(target, prefix);
   };
 
-  const changedFiles = (base: string, head: string): FileStatus[] => {
+  /** Without `head`: the tracked files as they are on the disk. */
+  const changedFiles = (base: string, head?: string): FileStatus[] => {
     const fields = git(
       ...['diff', '--no-ext-diff', '--no-textconv', '--relative', '--find-renames=50%', '-l0'],
-      ...['--name-status', '-z', base, head, '--'],
+      ...['--name-status', '-z', base, ...(head === undefined ? [] : [head]), '--'],
     )
       .toString('utf8')
       .split('\0');

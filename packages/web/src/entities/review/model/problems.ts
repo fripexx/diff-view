@@ -1,4 +1,4 @@
-import type { Violation } from '@archview/core';
+import { explainViolation } from '@archview/core';
 import type { ReviewData } from '@archview/server';
 
 export interface Problem {
@@ -20,33 +20,6 @@ export interface Problem {
   links: [from: string, to: string][];
 }
 
-const layerName = (id: string): string =>
-  id.replace(/^\w+:/, '').replace(/^src\//, '').split('/')[0] ?? id;
-
-function explain(violation: Violation, title: string): string {
-  if (violation.type === 'cycle') {
-    return violation.members[0]?.startsWith('file:')
-      ? 'Файли імпортують один одного по колу, тому порядок їх запуску непередбачуваний.'
-      : 'Модулі залежать одне від одного по колу, тому їх не можна змінювати окремо.';
-  }
-  const from = layerName(violation.from);
-  const to = layerName(violation.to);
-  switch (violation.rule) {
-    case 'layer-direction':
-      return `Залежність іде вгору: ${from} не може залежати від ${to}. Передайте потрібне згори через props або параметри.`;
-    case 'slice-isolation':
-      return `Залежність між модулями одного шару ${from}. Зʼєднайте їх у вищому шарі або винесіть спільне в нижчий.`;
-    case 'public-api':
-      return 'Імпорт повз index слайса. Додайте потрібне до його index і беріть звідти.';
-    case 'shared-public-api':
-      return `Імпорт повз index у ${to}. Беріть потрібне через найближчий index.`;
-    case 'removed-module':
-      return 'Модуль прибрано в чернетці, але його ще використовують. Приберіть і цей звʼязок.';
-    default:
-      return title;
-  }
-}
-
 /** Problems of head, new ones first. `moduleOf` lifts files to modules. */
 export function describeProblems(
   { review, rules }: Pick<ReviewData, 'review' | 'rules'>,
@@ -66,7 +39,7 @@ export function describeProblems(
         ...{ title, isCycle, path, links },
         id: `${violation.rule} ${index}`,
         rule: violation.rule,
-        why: explain(violation, title),
+        why: explainViolation(violation, title),
         severity: violation.severity,
         isNew: status === 'new',
         exception: violation.exception ?? null,

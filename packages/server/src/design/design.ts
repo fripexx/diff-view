@@ -66,6 +66,18 @@ export interface LinkTarget {
   breaks: Pick<Rule, 'id' | 'title'>[];
 }
 
+/** Two versions of the project: before the work and after it. */
+export interface PlanFacts {
+  base: Graph;
+  head: Graph;
+  config: ArchitectureConfig;
+}
+
+export const factsOf = ({ base, config, review }: OpenedReview): PlanFacts => ({
+  ...{ base, config },
+  head: review.diff.head,
+});
+
 export interface PlanInfo {
   number: number;
   created: string;
@@ -307,12 +319,12 @@ export function createDesign(path: string, { base: ref, cacheFolder, openCommit 
       }),
 
     /** What a branch really did, compared with a plan. */
-    compare(plan: Plan, opened: OpenedReview): PlanComparison {
+    compare(plan: Plan, { base, head, config }: PlanFacts): PlanComparison {
       const isNew = 'new' in plan.base;
       const preset =
-        'new' in plan.base ? findPreset(plan.preset, plan.base.layers) : opened.config.preset;
-      const before = isNew ? emptyProject(preset, name) : opened.base;
-      return comparePlan(plan, before, opened.review.diff.head, preset.layers);
+        'new' in plan.base ? findPreset(plan.preset, plan.base.layers) : config.preset;
+      const before = isNew ? emptyProject(preset, name) : base;
+      return comparePlan(plan, before, head, preset.layers);
     },
   };
 }

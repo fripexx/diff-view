@@ -8,7 +8,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
-import { designRules, type Design, type DesignView } from '../design/design.js';
+import { designRules, factsOf, type Design, type DesignView } from '../design/design.js';
 import { openProject } from '../project.js';
 import type { DraftAction, DraftData, PlanData, PlanList, ProjectInfo } from './contract.js';
 import { guard } from './guard.js';
@@ -131,7 +131,7 @@ export function createApp({ path, base, head, port, webFolder = WEB_FOLDER, ...o
     const opened = reviews.opened(context.req.param('id'));
     if (!opened) return context.json(missing, 404);
     const { plan } = getDesign().readPlan(Number(context.req.query('number')));
-    return context.json(getDesign().compare(plan, opened));
+    return context.json(getDesign().compare(plan, factsOf(opened)));
   });
 
   app.get('/api/draft', (context) => context.json(toDraftData(getDesign().view())));

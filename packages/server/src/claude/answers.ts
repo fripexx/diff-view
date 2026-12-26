@@ -1,0 +1,217 @@
+import type { ArchitectureConfig, WorkingState } from '@archview/analyzer';
+import {
+  explainViolation,
+  indexModules,
+  type Graph,
+  type GraphDiff,
+  type ModuleIndex,
+  type PlanComparison,
+  type PlanItem,
+  type Violation,
+  type ViolationsDiff,
+} from '@archview/core';
+import type { DesignView } from '../design/design.js';
+
+/** What agents get. Modules are named `layer/module`, as in plans; files by their paths. */
+
+const pathOf = (id: string): string => id.replace(/^\w+:/, '');
+
+const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Fields without a value only take space. */
+const dropEmpty = <T extends object>(value: T): Partial<T> =>
+  Object.fromEntries(
+    Object.entries(value).filter(
+      ([, item]) =>
+        item !== undefined &&
+        item !== null &&
+        item !== false &&
+        !(Array.isArray(item) && item.length === 0),
+    ),
+  ) as Partial<T>;
+
+export function tellViolation(violation: Violation, config: Pick<ArchitectureConfig, 'rules'>) {
+  const title = config.rules.find((rule) => rule.id === violation.rule)?.title ?? violation.rule;
+  const where =
+    violation.type === 'import'
+      ? `${pathOf(violation.from)} -> ${pathOf(violation.to)}`
+      : [...violation.path, ...violation.path.slice(0, 1)].map(pathOf).join(' -> ');
+  return {
+    rule: violation.rule,
+    severity: violation.severity,
+    where,
+    why: explainViolation(violation, title),
+  };
+}
+
+const isActive = (violation: Violation): boolean => violation.exception === undefined;
+
+const tellViolations = (violations: ViolationsDiff, config: ArchitectureConfig) => {
+  const of = (status: 'new' | 'existing'): Violation[] =>
+    violations.current
+      .filter((item) => item.status === status && isActive(item.violation))
+      .map((item) => item.violation);
+  return {
+    new_violations: of('new').map((violation) => tellViolation(violation, config)),
+    old_violations: of('existing').length,
+  };
+};
+
+function usesOf(index: ModuleIndex): Map<string, string[]> {
+  const uses = new Map<string, string[]>();
+  for (const { from, to } of index.links.values()) uses.set(from, [...(uses.get(from) ?? []), to]);
+  return uses;
+}
+
+export function tellArchitecture(graph: Graph, config: ArchitectureConfig, layer?: string) {
+  const { preset, rules, exceptions } = config;
+  const index = indexModules(graph, preset.layers);
+  const uses = usesOf(index);
+  const names = [...index.modules.keys()].sort(byText);
+  const isInLayer = (name: string, of: string): boolean => name === of || name.startsWith(`${of}/`);
+  return {
+    project: graph.project.name,
+    source_root: graph.project.sourceRoot,
+    preset: preset.name,
+    layers: Object.fromEntries(
+      preset.layers
+        .filter((item) => layer === undefined || item.name === layer)
+        .map((item) => [item.name, names.filter((name) => isInLayer(name, item.name))] as const)
+        .filter(([, modules]) => modules.length > 0)
+        .map(([name, modules]) => [
+          name,
+          Object.fromEntries(
+            modules.map((module) => {
+              const lines = index.modules.get(module)?.loc ?? 0;
+              const own = (uses.get(module) ?? []).sort(byText);
+              return [module, `${lines} lines${own.length > 0 ? `, uses ${own.join(', ')}` : ''}`];
+            }),
+          ),
+        ]),
+    ),
+    rules: rules
+      .filter((rule) => rule.severity !== 'off')
+      .map((rule) => `${rule.id} (${rule.severity}): ${rule.title}`),
+    ...dropEmpty({ exceptions }),
+  };
+}
+
+/** Null when there is no such module. */
+export function tellModule(
+  { head, config, violations }: Pick<WorkingState, 'head' | 'config' | 'violations'>,
+  name: string,
+) {
+  const index = indexModules(head, config.preset.layers);
+  const node = index.modules.get(name);
+  if (!node) return null;
+  const links = [...index.links.values()];
+  const importsBetween = (from: string, to: string): string[] =>
+    head.edges
+      .filter((edge) => index.nameOf(edge.from) === from && index.nameOf(edge.to) === to)
+      .map((edge) => `${pathOf(edge.from)} -> ${pathOf(edge.to)}`);
+  const tell = (end: 'from' | 'to') =>
+    Object.fromEntries(
+      links
+        .filter((link) => link[end === 'to' ? 'from' : 'to'] === name)
+        .sort((a, b) => byText(a[end], b[end]))
+        .map((link) => [link[end], importsBetween(link.from, link.to)]),
+    );
+  const touches = (violation: Violation): boolean =>
+    (violation.type === 'import' ? [violation.from, violation.to] : violation.members).some(
+      (id) => index.nameOf(id) === name,
+    );
+  return {
+    module: name,
+    path: node.path,
+    lines: node.loc,
+    files: head.nodes
+      .filter((item) => item.kind === 'file' && index.nameOf(item.id) === name)
+      .map((item) => `${item.path} (${item.loc})`),
+    uses: tell('to'),
+    used_by: tell('from'),
+    ...dropEmpty({
+      violations: violations.current
+        .filter((item) => isActive(item.violation) && touches(item.violation))
+        .map(({ status, violation }) => ({ status, ...tellViolation(violation, config) })),
+    }),
+  };
+}
+
+export interface Changes {
+  config: ArchitectureConfig;
+  base: Graph;
+  head: Graph;
+  diff: GraphDiff;
+  violations: ViolationsDiff;
+}
+
+/** What has changed between two versions, first by modules and then by files. */
+export function tellChanges({ config, base, head, diff, violations }: Changes) {
+  const { layers } = config.preset;
+  const [before, after] = [indexModules(base, layers), indexModules(head, layers)];
+  const moved = new Map(diff.moves.map((move) => [move.to, move.from]));
+  const changed = new Map(diff.nodes.map((node) => [node.id, node]));
+
+  const modules: Record<string, string> = {};
+  for (const name of new Set([...before.modules.keys(), ...after.modules.keys()])) {
+    const [old, now] = [before.modules.get(name), after.modules.get(name)];
+    const node = changed.get(now?.id ?? old?.id ?? '');
+    if (!node) continue;
+    const from = now && moved.get(now.id);
+    if (node.status === 'removed' && old && diff.moves.some((move) => move.from === old.id)) continue;
+    const lines = `${node.before?.loc ?? 0} -> ${node.after?.loc ?? 0} lines`;
+    modules[name] = `${node.status}${from ? ` from ${pathOf(from)}` : ''}, ${lines}`;
+  }
+  const links = (one: ModuleIndex, other: ModuleIndex): string[] =>
+    [...one.links.values()]
+      .filter((link) => !other.links.has(`${link.from}\n${link.to}`))
+      .map((link) => `${link.from} -> ${link.to}`)
+      .sort(byText);
+  return {
+    size: diff.size,
+    modules,
+    ...dropEmpty({
+      new_links: links(after, before),
+      removed_links: links(before, after),
+      files: diff.nodes
+        .filter((node) => node.kind === 'file')
+        .map(({ id, status, before: old, after: now }) => {
+          const path = pathOf(id);
+          const from = status === 'moved' && old ? ` from ${old.path}` : '';
+          return `${status} ${path}${from} (${old?.loc ?? 0} -> ${now?.loc ?? 0})`;
+        }),
+    }),
+    ...tellViolations(violations, config),
+    ...dropEmpty({
+      fixed_violations: violations.resolved.map((violation) => tellViolation(violation, config)),
+    }),
+  };
+}
+
+export const tellDraft = (view: DesignView) => ({
+  base:
+    view.base.type === 'project'
+      ? `${view.base.ref} ${view.base.commit.slice(0, 7)}`
+      : `new ${view.base.preset} project, layers: ${view.base.layers.join(', ')}`,
+  steps: view.operations,
+  saved_as_plan: view.savedAs,
+  ...dropEmpty({ dropped_steps: view.dropped }),
+  ...tellViolations(view.violations, view.config),
+});
+
+const tellItem = (item: PlanItem): string =>
+  `${item.type} ${'module' in item ? item.module : `${item.from} -> ${item.to}`}`;
+
+export const tellComparison = ({ done, missing, different, extra }: PlanComparison) => ({
+  matches: missing.length + different.length + extra.length === 0,
+  done: done.map(tellItem),
+  ...dropEmpty({
+    missing: missing.map(tellItem),
+    different: different.map(
+      ({ planned, actual }) => `planned: ${tellItem(planned)}; built: ${tellItem(actual)}`,
+    ),
+    not_in_plan: extra.map(tellItem),
+  }),
+});
+
+export const tellCheck = ({ config, violations }: WorkingState) => tellViolations(violations, config);
