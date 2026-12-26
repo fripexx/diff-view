@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Bump on every incompatible change of the graph JSON. */
-export const GRAPH_VERSION = 3;
+export const GRAPH_VERSION = 4;
 
 const count = z.int().nonnegative();
 /** Path relative to the scanned root, with forward slashes. */
@@ -100,6 +100,8 @@ export const elementLinkSchema = z.strictObject({
   /** `*` is the whole namespace. Empty when nothing is named, as in `import './x'`. */
   names: z.array(z.strictObject({ name: z.string(), typeOnly: z.boolean() })),
   typeOnly: z.boolean(),
+  /** Which files import it, by id. Empty for a link that is only planned. */
+  files: z.array(z.strictObject({ id: z.string(), imports: z.int().positive() })),
 });
 
 export const externalSchema = z.strictObject({

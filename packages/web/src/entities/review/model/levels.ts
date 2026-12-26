@@ -11,7 +11,7 @@ import { linkId, type Project, type ProjectFile, type ProjectLink, type ProjectM
 /** Scales of the mockup. Files are smaller than modules, so their scale is bigger. */
 const LINES_PER_UNIT = { module: 170, file: 75 };
 /** A module with more folders than this gets one floor for all its files. */
-const MAX_FOLDER_FLOORS = 6;
+export const MAX_FOLDER_FLOORS = 6;
 
 export interface Level {
   scene: SceneModel;
@@ -21,8 +21,8 @@ export interface Level {
   ghosts: ReadonlyMap<string, string>;
 }
 
-const inModules = (count: number): string => plural(count, 'модуль', 'модулі', 'модулів');
-const inFiles = (count: number): string => plural(count, 'файл', 'файли', 'файлів');
+export const inModules = (count: number): string => plural(count, 'модуль', 'модулі', 'модулів');
+export const inFiles = (count: number): string => plural(count, 'файл', 'файли', 'файлів');
 
 /** Nominal sizes of what has no code yet, so that a planned block can be seen. */
 const PLANNED_PARTS: Record<string, Record<string, number>> = {

@@ -60,7 +60,9 @@ export function useScene(
   const reviewSteps = useReview((state) => state.steps);
   const steps = isDesign ? null : reviewSteps;
   const place = useExplore((state) => state.place);
-  const module = place.kind === 'module' ? place.id : null;
+  // The tree has no level for an element: it shows the folder that holds it.
+  const module =
+    place.kind === 'module' ? (project?.elements.get(place.id)?.module ?? place.id) : null;
   const layer = place.kind === 'layer' ? place.id : null;
   const level = useMemo(
     () => levelOf(project, module, isDesign),

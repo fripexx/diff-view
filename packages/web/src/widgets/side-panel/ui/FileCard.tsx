@@ -1,6 +1,6 @@
 import type { FileData } from '@archview/server';
 import { useEffect, useMemo, useState } from 'react';
-import { fetchFile, type Project, type ProjectFile } from '@/entities/review';
+import { fetchFile, type Project, type ProjectFile, isFileOf } from '@/entities/review';
 import { StatusMark } from '@/entities/review';
 import { explore, useExplore } from '@/features/explore';
 import { inImports, signed } from '@/shared/lib';
@@ -69,7 +69,7 @@ function FileInfo({ project, file }: { project: Project; file: ProjectFile }) {
   const { place } = useExplore();
   const links = project.fileLinks.filter(({ from, to }) => from === file.id || to === file.id);
   const problems = [...new Set(links.flatMap((link) => link.problems))];
-  const isInTree = place.kind === 'module' && place.id === file.module;
+  const isInTree = place.kind === 'module' && isFileOf(project, place.id, file);
   const lists = [
     ['Залежить від', 'to', links.filter((link) => link.from === file.id)],
     ['Його використовують', 'from', links.filter((link) => link.to === file.id)],
@@ -83,7 +83,7 @@ function FileInfo({ project, file }: { project: Project; file: ProjectFile }) {
             file.module !== null && explore.goTo({ kind: 'module', id: file.module }, file.id)
           }
         >
-          Показати файл у дереві
+          Показати файл у модулі
         </button>
       )}
       <h2>Стан</h2>

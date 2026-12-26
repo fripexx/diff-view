@@ -57,6 +57,7 @@ export function WorkspacePage() {
     const isKnown =
       place.kind === 'application' ||
       modules.has(place.id) ||
+      elements.has(place.id) ||
       layers.some((layer) => layer.id === place.id);
     if (!isKnown) explore.goTo({ kind: 'application' });
     else if (!isDesign) {

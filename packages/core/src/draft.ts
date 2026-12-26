@@ -172,7 +172,7 @@ export function applyOperations(
     }
     // An older draft may name only the folder, so that is where its link leads.
     if (element || sharedFolders.has(to)) {
-      keptLinks.push({ from, to: element?.id ?? to, imports: 1, names: [], typeOnly: false });
+      keptLinks.push({ from, to: element?.id ?? to, imports: 1, names: [], typeOnly: false, files: [] });
     }
   }
   edges.push(...drawn.values());

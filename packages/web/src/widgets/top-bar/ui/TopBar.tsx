@@ -18,7 +18,9 @@ function Logo() {
 
 function Path({ project }: { project: Project | null }) {
   const place = useExplore((state) => state.place);
-  const module = place.kind === 'module' ? project?.modules.get(place.id) : undefined;
+  const element = place.kind === 'module' ? project?.elements.get(place.id) : undefined;
+  const module =
+    place.kind === 'module' ? project?.modules.get(element?.module ?? place.id) : undefined;
   const layerId = place.kind === 'layer' ? place.id : module?.layer;
   const layer = project?.layers.find(({ id }) => id === layerId);
   const steps: [title: string, place: Place][] = [
@@ -26,7 +28,10 @@ function Path({ project }: { project: Project | null }) {
     ...(layer && !layer.isCore
       ? [[layer.name, { kind: 'layer', id: layer.id }] satisfies [string, Place]]
       : []),
-    ...(module ? [[module.name, place] satisfies [string, Place]] : []),
+    ...(module
+      ? [[module.name, { kind: 'module', id: module.id }] satisfies [string, Place]]
+      : []),
+    ...(element ? [[element.name, place] satisfies [string, Place]] : []),
   ];
   return (
     <nav id="path" aria-label="Рівень">

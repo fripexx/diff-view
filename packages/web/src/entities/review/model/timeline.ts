@@ -28,7 +28,8 @@ export function commitTimeline(
     const result = new Map<string, string>();
     for (const [id, status] of Object.entries(step.links)) {
       const [from = '', to = ''] = id.split('\n');
-      const isFile = from.startsWith('file:') && to.startsWith('file:');
+      // Links of files stay as they are, also those to elements.
+      const isFile = from.startsWith('file:');
       result.set(
         isFile ? id : `${placeOf(from)}\n${placeOf(to)}`,
         status,

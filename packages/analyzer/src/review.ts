@@ -196,7 +196,7 @@ export function openReview(path: string, options: ReviewOptions = {}) {
           ]),
         ),
         links: Object.fromEntries(
-          [...diff.edges.modules, ...diff.edges.files, ...diff.elementLinks].map(
+          [...diff.edges.modules, ...diff.edges.files, ...diff.elementLinks, ...diff.elementUses].map(
             ({ from, to, status }) => [`${from}\n${to}`, status],
           ),
         ),

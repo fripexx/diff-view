@@ -29,7 +29,9 @@ function Content({ project }: { project: Project }) {
   const plan = useDraft((state) => state.plan);
   const isDesign = mode === 'design';
   const layer = place.kind === 'layer' ? project.layers.find(({ id }) => id === place.id) : null;
-  const here = place.kind === 'module' ? project.modules.get(place.id) : null;
+  const inside = place.kind === 'module' ? project.elements.get(place.id) : undefined;
+  const here = place.kind === 'module' ? (inside ?? project.modules.get(place.id)) : null;
+  const hereTitle = here && `До ${inside ? 'елемента' : 'модуля'} ${here.name}`;
 
   if (query.trim() !== '') return <SearchResults project={project} query={query} />;
 
@@ -41,7 +43,7 @@ function Content({ project }: { project: Project }) {
     if (!isFromTree) {
       return (
         <>
-          <Back title={here ? `До модуля ${here.name}` : 'Назад'} onClick={back} />
+          <Back title={hereTitle ?? 'Назад'} onClick={back} />
           {card}
         </>
       );
@@ -67,7 +69,7 @@ function Content({ project }: { project: Project }) {
   const module = project.modules.get(selected ?? '');
   if ((module && !(isPeeking && !layer && !here)) || element) {
     const tabs = { summary: isDesign ? 'До чернетки' : 'До підсумку', problems: isDesign ? 'До чернетки' : 'До порушень', files: 'До директорій' };
-    const title = here ? `До модуля ${here.name}` : layer ? `До шару ${layer.name}` : tabs[tab];
+    const title = hereTitle ? hereTitle : layer ? `До шару ${layer.name}` : tabs[tab];
     return (
       <>
         <Back title={title} onClick={() => explore.select(null)} />
@@ -80,7 +82,8 @@ function Content({ project }: { project: Project }) {
     return (
       <>
         <Back title="До всього застосунку" onClick={explore.up} />
-        {here && <ModuleCard project={project} module={here} />}
+        {inside && <ElementCard project={project} element={inside} />}
+        {here && 'parts' in here && <ModuleCard project={project} module={here} />}
         {layer && <LayerCard project={project} layer={layer} />}
       </>
     );

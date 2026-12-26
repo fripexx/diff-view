@@ -106,6 +106,8 @@ export interface Project {
   elements: ReadonlyMap<string, ProjectElement>;
   /** Ends are elements, or modules where there is no element. */
   elementLinks: ElementLink[];
+  /** The same for single files: which of them takes the element. */
+  elementUses: ProjectLink[];
   problems: Problem[];
   /** Module that stands for a container or a file; null outside of the layers. */
   moduleOf: (id: string) => string | null;
@@ -291,6 +293,50 @@ function collectElementLinks(
   return [...links.values()];
 }
 
+function collectElementUses(
+  { review }: ReviewData,
+  elements: ReadonlyMap<string, ProjectElement>,
+  files: ReadonlyMap<string, ProjectFile>,
+  fileLinks: readonly ProjectLink[],
+): ProjectLink[] {
+  const { head, elementUses: changes } = review.diff;
+  const added = new Set(
+    changes.flatMap(({ from, to, status }) => (status === 'added' ? [linkId(from, to)] : [])),
+  );
+  const uses = head.elementLinks.flatMap((link) =>
+    link.files.map(({ id: from, imports }): ProjectLink => {
+      const id = linkId(from, link.to);
+      const isNew = added.has(id);
+      return {
+        ...{ id, from, to: link.to, before: isNew ? 0 : imports, after: imports },
+        ...{ status: isNew ? 'added' : null, problems: [] },
+      };
+    }),
+  );
+  for (const { from, to, status, imports } of changes) {
+    if (status !== 'removed') continue;
+    const id = linkId(from, to);
+    uses.push({ id, from, to, before: imports, after: 0, status, problems: [] });
+  }
+  // An import breaks a rule as a whole, so all that it takes from the folder is marked.
+  const ownerOf = new Map(
+    [...elements.values()].flatMap((element) => element.files.map((file) => [file, element.id])),
+  );
+  for (const { from, to, problems } of fileLinks) {
+    if (problems.length === 0) continue;
+    const owner = ownerOf.get(to);
+    const module = files.get(to)?.module;
+    for (const use of uses) {
+      const isThis =
+        owner === undefined
+          ? (elements.get(use.to)?.module ?? use.to) === module
+          : use.to === owner;
+      if (use.from === from && isThis) use.problems.push(...problems);
+    }
+  }
+  return uses;
+}
+
 export function buildProject(data: ReviewData): Project {
   const { diff } = data.review;
   const entries = collectEntries(data);
@@ -460,6 +506,7 @@ export function buildProject(data: ReviewData): Project {
 
   const elements = collectElements(data, oldDescriptions, shorten, moduleOf);
   const elementLinks = collectElementLinks(data, elements, moduleOf, { fileLinks, moduleLinks });
+  const elementUses = collectElementUses(data, elements, files, fileLinks);
 
   const layers = layerEntries.map((layer): ProjectLayer => ({
     id: layer.id,
@@ -472,7 +519,7 @@ export function buildProject(data: ReviewData): Project {
 
   return {
     ...{ data, layers, modules, files, moduleLinks, fileLinks, problems, moduleOf },
-    ...{ elements, elementLinks },
+    ...{ elements, elementLinks, elementUses },
     name: diff.head.project.name,
     outside: [...files.values()].filter((file) => file.module === null),
   };

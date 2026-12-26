@@ -9,7 +9,7 @@ import { createApp } from '../../server/src/http/app.js';
 import { applicationLevel, moduleLevel, type Level } from '@/entities/review/model/levels';
 import { buildProject, usersOf, type Project } from '@/entities/review/model/project';
 import type { SchemeItem } from '@/shared/scheme';
-import { applicationScheme } from '@/entities/review/model/scheme';
+import { applicationScheme, insideScheme } from '@/entities/review/model/scheme';
 import { commitTimeline } from '@/entities/review/model/timeline';
 
 let folder: string;
@@ -281,5 +281,59 @@ describe('scheme', () => {
   it('counts the modules that use an element', () => {
     const used = [...project.elements.values()].filter(({ id }) => usersOf(project, id).length > 0);
     expect(used.length).toBeGreaterThan(0);
+  });
+});
+
+describe('scheme from inside', () => {
+  const idsOf = (place: string): string[] =>
+    insideScheme(project, place).scheme.columns.flatMap(({ items }) => items.map(({ id }) => id));
+  const folderOf = (id: string): string => project.elements.get(id)?.module ?? id;
+
+  it('has the files and the neighbours that the tree has', () => {
+    for (const { id: module } of project.modules.values()) {
+      const tree = moduleLevel(project, module).scene;
+      const { links } = insideScheme(project, module).scheme;
+      const own = [...project.files.values()].filter((file) => file.module === module);
+      const ids = idsOf(module);
+      expect(new Set(ids).size, module).toBe(ids.length);
+      expect(ids.filter((id) => project.files.has(id)).sort()).toEqual(own.map(({ id }) => id).sort());
+      const pairs = new Set(links.map(({ from, to }) => `${folderOf(from)}\n${folderOf(to)}`));
+      expect([...pairs].sort(), module).toEqual(tree.links.map(({ id }) => id).sort());
+      expect(links.filter(({ from, to }) => !ids.includes(from) || !ids.includes(to))).toEqual([]);
+    }
+  });
+
+  it('names elements instead of folders of the shared layer', () => {
+    const { id } = moduleOf('entities/reservation');
+    const { links } = insideScheme(project, id).scheme;
+    const exact = links.filter(({ to }) => project.elements.has(to));
+    expect(exact.length).toBeGreaterThan(0);
+    expect(exact.every(({ from }) => project.files.has(from))).toBe(true);
+    expect(links.filter(({ to }) => to.startsWith('segment:'))).toEqual([]);
+    const used = project.elementLinks.filter((link) => link.from === id).map(({ to }) => to);
+    expect(new Set(exact.map(({ to }) => to))).toEqual(new Set(used));
+  });
+
+  it('shows who uses an element and what it uses', () => {
+    for (const { id, files } of project.elements.values()) {
+      const { links } = insideScheme(project, id).scheme;
+      expect(idsOf(id)).toEqual(expect.arrayContaining(files));
+      const ends = (end: 'from' | 'to') =>
+        new Set(links.map((link) => link[end]).filter((one) => !project.files.has(one)));
+      const all = project.elementLinks;
+      expect(ends('from'), id).toEqual(new Set(all.filter(({ to }) => to === id).map(({ from }) => from)));
+      expect(ends('to'), id).toEqual(new Set(all.filter(({ from }) => from === id).map(({ to }) => to)));
+    }
+  });
+
+  it('plays the commits', () => {
+    for (const place of [...project.modules.keys(), ...project.elements.keys()]) {
+      const { sources, ghosts, scheme } = insideScheme(project, place);
+      const timeline = commitTimeline(project, { sources, ghosts }, steps);
+      for (const link of scheme.links) {
+        expect(timeline.link(link, 1), link.id).toBe(1);
+        if (link.status !== null) expect(timeline.link(link, 0), link.id).toBe(0);
+      }
+    }
   });
 });

@@ -5,6 +5,7 @@ import type { Offer, SceneState, ViewAngle } from '@/shared/scene';
 export type Place =
   | { kind: 'application' }
   | { kind: 'layer'; id: string }
+  /** Inside of a module, or of an element of the shared layer. */
   | { kind: 'module'; id: string };
 export type PanelTab = 'summary' | 'problems' | 'files';
 export type ModuleTab = 'files' | 'links' | 'about';

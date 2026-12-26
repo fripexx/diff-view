@@ -21,6 +21,15 @@ export const elementLinkChangeSchema = z.strictObject({
 });
 export type ElementLinkChange = z.infer<typeof elementLinkChangeSchema>;
 
+export const elementUseChangeSchema = z.strictObject({
+  /** A file; in head, or in base when the use is gone. */
+  from: z.string(),
+  to: z.string(),
+  status: z.enum(['added', 'removed']),
+  imports: z.int().positive(),
+});
+export type ElementUseChange = z.infer<typeof elementUseChangeSchema>;
+
 export const elementChangeSchema = z.strictObject({
   /** Id in head; for a removed element, its id in base. */
   id: z.string(),
@@ -114,6 +123,7 @@ export function diffElements(
 ): {
   elements: ElementChange[];
   elementLinks: ElementLinkChange[];
+  elementUses: ElementUseChange[];
   descriptions: DescriptionChange[];
 } {
   const targets = new Map([
@@ -138,6 +148,18 @@ export function diffElements(
       .map(([, link]) => ({ from: link.from, to: link.to, status: 'removed' as const, link })),
   ];
 
+  const [usesBefore, usesNow] = [usesOf(base, toHead), usesOf(head, (id) => id)];
+  const gather = (
+    status: ElementUseChange['status'],
+    uses: typeof usesNow,
+    other: typeof usesNow,
+  ): ElementUseChange[] =>
+    [...uses].flatMap(([key, use]) => (other.has(key) ? [] : [{ ...use, status }]));
+  const elementUses = [
+    ...gather('added', usesNow, usesBefore),
+    ...gather('removed', usesBefore, usesNow),
+  ];
+
   const old = new Map(describedOf(base).map(({ id, description }) => [toHead(id), description]));
   const descriptions = describedOf(head).flatMap(({ id, description }): DescriptionChange[] => {
     const previous = old.get(id);
@@ -147,9 +169,20 @@ export function diffElements(
   return {
     elements: diffOwnElements(base, head, toHead),
     elementLinks: elementLinks.sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to)),
+    elementUses: elementUses.sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to)),
     descriptions,
   };
 }
+
+const usesOf = ({ elementLinks }: Graph, rename: (id: string) => string) =>
+  new Map(
+    elementLinks.flatMap((link) =>
+      link.files.map(({ id, imports }) => {
+        const use = { from: rename(id), to: rename(link.to), imports };
+        return [linkKey(use.from, use.to), use] as const;
+      }),
+    ),
+  );
 
 const describedOf = ({ nodes, elements }: Graph) => [
   ...nodes.flatMap((node) =>

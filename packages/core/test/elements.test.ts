@@ -59,7 +59,7 @@ const base = (): Graph =>
       },
     ],
     elementLinks: [
-      { from: PAGE, to: TEXT, imports: 1, names: [{ name: 'Text', typeOnly: false }], typeOnly: false },
+      { from: PAGE, to: TEXT, imports: 1, names: [{ name: 'Text', typeOnly: false }], typeOnly: false, files: [{ id: 'file:pages/home/index.ts', imports: 1 }] },
     ],
     ...{ tests: [], externals: [], unresolved: [], skippedImports: [], excluded: [], warnings: [] },
   });

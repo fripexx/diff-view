@@ -118,17 +118,19 @@ function split(items: SchemeItem[], count: number): SchemeItem[][] {
 interface ArrangeOptions {
   /** New links do not change the order, so cards stay in place while a person draws links. */
   isCalm?: boolean;
+  /** One long column may take more room when there is little else. */
+  maxLanes?: number;
 }
 
 /** Decides who stands where. Distances and descriptions do not change it. */
 export function arrangeScheme(
   model: SchemeModel,
-  { isCalm = false }: ArrangeOptions = {},
+  { isCalm = false, maxLanes = MAX_LANES }: ArrangeOptions = {},
 ): ArrangedColumn[] {
   const links = isCalm ? model.links.filter(({ status }) => status !== 'added') : model.links;
   const ordered = orderItems({ ...model, links });
   const variants = ordered.map((items) =>
-    Array.from({ length: MAX_LANES }, (_, index) => {
+    Array.from({ length: maxLanes }, (_, index) => {
       const lanes = split(items, index + 1);
       return { lanes, height: Math.max(0, ...lanes.map(sumHeights)) };
     }),

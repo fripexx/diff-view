@@ -1,4 +1,5 @@
 import {
+  canEnter,
   StatusMark,
   usersOf,
   type ElementLink,
@@ -71,6 +72,7 @@ function Links({ project, links, end }: LinksProps) {
 export function ElementCard({ project, element }: { project: Project; element: ProjectElement }) {
   const isDesign = useExplore((state) => state.mode === 'design');
   const { id, short, status, kind } = element;
+  const isHere = useExplore(({ place }) => place.kind === 'module' && place.id === id);
   const incoming = project.elementLinks.filter((link) => link.to === id);
   const outgoing = project.elementLinks.filter((link) => link.from === id);
   const problems = [...new Set([...incoming, ...outgoing].flatMap((link) => link.problems))];
@@ -82,6 +84,11 @@ export function ElementCard({ project, element }: { project: Project; element: P
         <p className={status === null ? 'soft' : `t-${status}`}>{describe(element)}</p>
       )}
       <Description of={element} />
+      {!isHere && canEnter(project, id) && (
+        <button className="go" onClick={() => explore.goTo({ kind: 'module', id })}>
+          Зайти всередину
+        </button>
+      )}
       {problems.length > 0 && (
         <>
           <h2>Порушення</h2>

@@ -139,10 +139,17 @@ export function collectElements({ files, imports, find, moduleOf, exportsOf, res
       const onlyTypes = typeOnly || (found.length > 0 && found.every((item) => item.typeOnly));
       const key = linkKey(source, id);
       const link = links.get(key);
+      const file = nodeId('file', from);
       if (!link) {
-        links.set(key, { from: source, to: id, imports: 1, names: [...found], typeOnly: onlyTypes });
+        links.set(key, {
+          ...{ from: source, to: id, imports: 1, names: [...found], typeOnly: onlyTypes },
+          files: [{ id: file, imports: 1 }],
+        });
         continue;
       }
+      const user = link.files.find((item) => item.id === file);
+      if (user) user.imports += 1;
+      else link.files.push({ id: file, imports: 1 });
       link.imports += 1;
       link.typeOnly &&= onlyTypes;
       for (const item of found) {
@@ -152,7 +159,10 @@ export function collectElements({ files, imports, find, moduleOf, exportsOf, res
       }
     }
   }
-  for (const link of links.values()) link.names.sort((a, b) => compare(a.name, b.name));
+  for (const link of links.values()) {
+    link.names.sort((a, b) => compare(a.name, b.name));
+    link.files.sort((a, b) => compare(a.id, b.id));
+  }
   return {
     elements: [...elements.values()].sort((a, b) => compare(a.path, b.path)),
     elementLinks: [...links.values()].sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to)),

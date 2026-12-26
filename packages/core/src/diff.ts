@@ -4,6 +4,7 @@ import {
   diffElements,
   elementChangeSchema,
   elementLinkChangeSchema,
+  elementUseChangeSchema,
 } from './elements.js';
 import { compare } from './order.js';
 import { rollUp } from './rollup.js';
@@ -97,6 +98,8 @@ export const graphDiffSchema = z.strictObject({
   /** Parts of the shared layer. More exact than `nodes` and `edges`, and not counted among them. */
   elements: z.array(elementChangeSchema),
   elementLinks: z.array(elementLinkChangeSchema),
+  /** The same for single files. */
+  elementUses: z.array(elementUseChangeSchema),
   /** Other words about the same module. Not a change of the architecture. */
   descriptions: z.array(descriptionChangeSchema),
 });

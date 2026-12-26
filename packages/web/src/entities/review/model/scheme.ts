@@ -1,10 +1,11 @@
-import { inLines, plural, pluralWord, signed } from '@/shared/lib';
+import { inLines, pluralWord, signed } from '@/shared/lib';
 import type { SchemeColumn, SchemeItem, SchemeLink, SchemeModel, SchemeText } from '@/shared/scheme';
-import type { Level } from './levels';
+import { inFiles, inModules, MAX_FOLDER_FLOORS, type Level } from './levels';
 import type { IconName } from '@/shared/ui';
 import {
   linkId,
   usersOf,
+  type ProjectFile,
   type ElementLink,
   type Project,
   type ProjectElement,
@@ -17,7 +18,6 @@ export interface SchemeLevel extends Pick<Level, 'sources' | 'ghosts'> {
 }
 
 const SOURCES = { readme: 'README.md', nested: 'README всередині', draft: 'Опис із чернетки' };
-const inModules = (count: number): string => plural(count, 'модуль', 'модулі', 'модулів');
 
 const LAYER_ICONS: Record<string, IconName> = {
   app: 'browser',
@@ -35,6 +35,9 @@ const SHARED_ICONS: Record<string, IconName> = {
 };
 /** Colours of layers; layers of other presets take them by their place. */
 const COLORS = ['app', 'pages', 'widgets', 'features', 'entities', 'shared'];
+
+const colorOf = (layer: string, index: number): string =>
+  COLORS.includes(layer) ? layer : (COLORS[index % COLORS.length] ?? 'shared');
 
 /** The description of a module, or what its code tells when there is none. */
 function describe(project: Project, module: ProjectModule, elements: ProjectElement[]): SchemeText {
@@ -74,6 +77,20 @@ function toLink(link: ProjectLink | ElementLink, project: Project, quiet: boolea
   };
 }
 
+function describeItem(
+  project: Project,
+  module: ProjectModule,
+  { color, icon, elements }: { color: string; icon: IconName; elements: ProjectElement[] },
+): SchemeItem {
+  return {
+    ...{ id: module.id, label: module.name, title: module.short, color, icon },
+    description: describe(project, module, elements),
+    figure: module.after > 0 ? inLines(module.after) : '',
+    change: `${signed(module.after - module.before)} рядків`,
+    ...{ status: module.status, ghost: false, rows: null },
+  };
+}
+
 /** The whole application: columns are layers, and folders of the shared layer are unfolded. */
 export function applicationScheme(project: Project, { canAdd = false } = {}): SchemeLevel {
   const elementsOf = new Map<string, ProjectElement[]>();
@@ -81,20 +98,16 @@ export function applicationScheme(project: Project, { canAdd = false } = {}): Sc
     elementsOf.set(element.module, [...(elementsOf.get(element.module) ?? []), element]);
   }
   const columns = project.layers.map((layer, index): SchemeColumn => {
-    const color = COLORS.includes(layer.name) ? layer.name : COLORS[index % COLORS.length];
+    const color = colorOf(layer.name, index);
     const items = layer.modules.map((module): SchemeItem => {
       const elements = elementsOf.get(module.id) ?? [];
       const isFrame = elements.length > 0;
       elements.sort((a, b) => (a.name < b.name ? -1 : 1));
+      const icon = isFrame
+        ? (SHARED_ICONS[module.name] ?? 'package')
+        : (LAYER_ICONS[layer.name] ?? 'package');
       return {
-        ...{ id: module.id, label: module.name, title: module.short, color: color ?? 'shared' },
-        icon: isFrame
-          ? (SHARED_ICONS[module.name] ?? 'package')
-          : (LAYER_ICONS[layer.name] ?? 'package'),
-        description: describe(project, module, elements),
-        figure: module.after > 0 ? inLines(module.after) : '',
-        change: `${signed(module.after - module.before)} рядків`,
-        ...{ status: module.status, ghost: false },
+        ...describeItem(project, module, { color, icon, elements }),
         rows: isFrame
           ? elements.map(({ id, name, short, kind, status }) => {
               const users = usersOf(project, id).length;
@@ -145,4 +158,185 @@ export function applicationScheme(project: Project, { canAdd = false } = {}): Sc
     sources: new Map(),
     ghosts,
   };
+}
+
+/** Segments look the same in every module. */
+const PARTS: Record<string, { icon: IconName; color: string }> = {
+  ui: { icon: 'paintbrush', color: 'pages' },
+  model: { icon: 'gear', color: 'widgets' },
+  api: { icon: 'code', color: 'entities' },
+};
+
+/** Whether the inside of a place has this file: a module, or an element of the shared layer. */
+export const isFileOf = (project: Project, place: string, file: ProjectFile): boolean =>
+  project.elements.get(place)?.files.includes(file.id) ?? file.module === place;
+
+/** Whether there is something to see inside. A planned module has no files yet. */
+export const canEnter = (project: Project, id: string): boolean => {
+  const { before, after } = project.modules.get(id) ?? project.elements.get(id) ?? { before: 0, after: 0 };
+  return before + after > 0;
+};
+
+/** Inside of a module or of an element: columns are its folders, and its neighbours stand at the edges. */
+export function insideScheme(project: Project, place: string): SchemeLevel {
+  const { modules, elements, files, fileLinks, elementUses } = project;
+  const isElement = elements.has(place);
+  const home = elements.get(place)?.module ?? place;
+  const own = [...files.values()].filter((file) => isFileOf(project, place, file));
+  const isOwn = (id: string): boolean => {
+    const file = files.get(id);
+    return file !== undefined && isFileOf(project, place, file);
+  };
+  const unfolded = new Set([...elements.values()].map((element) => element.module));
+  const elementOf = new Map(
+    [...elements.values()].flatMap(({ id, files: list }) => list.map((file) => [file, id] as const)),
+  );
+  /** A file outside is shown by its element or by its module. */
+  const standsFor = (file: string): string | null =>
+    elementOf.get(file) ?? files.get(file)?.module ?? null;
+  /** The index file of a shared folder only passes its elements on. */
+  const isIndex = (file: string): boolean =>
+    !elementOf.has(file) && unfolded.has(files.get(file)?.module ?? '');
+
+  const links = new Map<string, SchemeLink>();
+  const sources = new Map<string, string[]>();
+  const add = (from: string | null, to: string | null, link: ProjectLink): void => {
+    if (from === null || to === null || from === to) return;
+    const id = linkId(from, to);
+    const known = links.get(id);
+    const next = toLink({ ...link, id, from, to }, project, false);
+    links.set(id, {
+      ...{ ...next, name: '' },
+      imports: next.imports + (known?.imports ?? 0),
+      status: known && known.status !== next.status ? null : next.status,
+      bad: next.bad || known?.bad === true,
+      cycle: known?.bad ? known.cycle && (next.cycle || !next.bad) : next.cycle,
+    });
+    sources.set(id, [...(sources.get(id) ?? []), link.id]);
+  };
+  for (const link of fileLinks) {
+    const [isFrom, isTo] = [isOwn(link.from), isOwn(link.to)];
+    if (isFrom && isTo) add(link.from, link.to, link);
+    else if (isTo && !(isElement && isIndex(link.from))) add(standsFor(link.from), link.to, link);
+    // What is taken from the shared layer is known more exactly below.
+    else if (isFrom && !unfolded.has(files.get(link.to)?.module ?? '')) {
+      add(link.from, standsFor(link.to), link);
+    }
+  }
+  // Others reach an element through the index of its folder, so they come to where that leads.
+  const doors = isElement
+    ? fileLinks.filter((link) => isIndex(link.from) && isOwn(link.to)).map((link) => link.to)
+    : [];
+  const entries = [...new Set(doors.length > 0 ? doors : own.slice(0, 1).map((file) => file.id))];
+  const direct = new Set(fileLinks.filter((link) => isOwn(link.to)).map((link) => link.from));
+  for (const use of elementUses) {
+    if (isOwn(use.from)) {
+      const target = elements.get(use.to)?.module ?? use.to;
+      if (use.to !== place && (isElement || target !== home)) add(use.from, use.to, use);
+    } else if (use.to === place && !direct.has(use.from) && !isIndex(use.from)) {
+      for (const entry of entries) add(standsFor(use.from), entry, use);
+    }
+  }
+
+  const layerIndex = (module: string): number =>
+    project.layers.findIndex((layer) => layer.id === modules.get(module)?.layer);
+  const neighbour = (id: string): SchemeItem | null => {
+    const element = elements.get(id);
+    const module = modules.get(element?.module ?? id);
+    if (!module) return null;
+    const index = layerIndex(module.id);
+    const layer = project.layers[index]?.name ?? '';
+    const isShared = unfolded.has(module.id);
+    const icon = isShared ? SHARED_ICONS[module.name] : LAYER_ICONS[layer];
+    const look = { color: colorOf(layer, index), icon: icon ?? ('package' as const) };
+    if (!element) {
+      const all = [...elements.values()].filter((one) => one.module === id);
+      return { ...describeItem(project, module, { ...look, elements: all }), label: module.short };
+    }
+    const { description } = element;
+    const users = usersOf(project, id).length;
+    return {
+      ...{ id, label: `${module.name}/${element.name}`, title: element.short, ...look },
+      description: description
+        ? { text: description.text, isGuess: false, source: SOURCES[description.source] }
+        : {
+            text: `Елемент ${module.short}. ${users === 0 ? 'Інші модулі його не використовують.' : `Його використовують модулів: ${users}.`}`,
+            isGuess: true,
+            source: description === null ? 'README немає' : '',
+          },
+      figure: element.after > 0 ? inLines(element.after) : '',
+      change: `${signed(element.after - element.before)} рядків`,
+      ...{ status: element.status, ghost: false, rows: null },
+    };
+  };
+
+  const base = `${elements.get(place)?.short ?? modules.get(place)?.short ?? ''}/`;
+  const innerPath = (file: ProjectFile): string =>
+    file.short.startsWith(base) ? file.short.slice(base.length) : file.name;
+  const folderOf = (file: ProjectFile): string => {
+    const [folder = '', ...rest] = innerPath(file).split('/');
+    return rest.length > 0 ? folder : '';
+  };
+  const count = (end: 'from' | 'to', id: string): number =>
+    fileLinks.filter((link) => link[end] === id && link.status !== 'removed').length;
+  const fileItem = (file: ProjectFile, label: string): SchemeItem => {
+    const [users, uses] = [count('to', file.id), count('from', file.id)];
+    const used = users === 0 ? 'Жоден файл не імпортує.' : `Імпортують файлів: ${users}.`;
+    return {
+      ...{ id: file.id, label, title: file.path },
+      ...(PARTS[folderOf(file)] ?? { icon: 'file', color: 'shared' }),
+      description: {
+        text:
+          file.status === 'removed'
+            ? 'Гілка прибрала цей файл.'
+            : `${used} ${uses === 0 ? 'Сам нічого з проєкту не імпортує.' : `Сам імпортує ${inFiles(uses)}.`}`,
+        ...{ isGuess: true, source: '' },
+      },
+      figure: file.after > 0 ? inLines(file.after) : '',
+      change: `${signed(file.after - file.before)} рядків`,
+      ...{ status: file.status, ghost: false, rows: null },
+    };
+  };
+
+  const columns: SchemeColumn[] = [];
+  const addColumn = (label: string, items: SchemeItem[]): void => {
+    if (items.length === 0) return;
+    columns.push({
+      ...{ id: `column:${columns.length}`, label, items, canSelect: false, canAdd: false },
+      count: items.filter(({ status }) => status !== 'removed').length,
+    });
+  };
+  const outside = new Set(
+    [...links.values()].flatMap(({ from, to }) => [from, to]).filter((id) => !files.has(id)),
+  );
+  const rankOf = (id: string): number => layerIndex(elements.get(id)?.module ?? id);
+  const around = (isUpper: boolean): SchemeItem[] =>
+    [...outside]
+      .filter((id) => rankOf(id) < rankOf(home) === isUpper)
+      .sort((x, y) => rankOf(x) - rankOf(y) || (x < y ? -1 : 1))
+      .flatMap((id) => neighbour(id) ?? []);
+
+  addColumn('Вищі шари', around(true));
+  const folders = [...new Set(own.map(folderOf))].filter(Boolean);
+  if (folders.length > MAX_FOLDER_FLOORS) {
+    // The folder tells apart files with the same name.
+    addColumn(modules.get(home)?.name ?? '', own.map((file) => fileItem(file, innerPath(file))));
+  } else {
+    const inFolder = (folder: string): SchemeItem[] => {
+      const all = own.filter((file) => folderOf(file) === folder);
+      return all.map((file) => {
+        // A module may have many files called index.ts: their folder tells them apart.
+        const isOnly = all.filter(({ name }) => name === file.name).length === 1;
+        const start = folder === '' ? 0 : folder.length + 1;
+        return fileItem(file, isOnly ? file.name : innerPath(file).slice(start));
+      });
+    };
+    addColumn('файли', inFolder(''));
+    const order = modules.get(place)?.parts.map((part) => part.name) ?? [];
+    const rank = (folder: string): number => (order.indexOf(folder) + 1 || order.length + 1);
+    folders.sort((x, y) => rank(x) - rank(y) || (x < y ? -1 : 1));
+    for (const folder of folders) addColumn(folder, inFolder(folder));
+  }
+  addColumn('Цей шар і нижчі', around(false));
+  return { scheme: { columns, links: [...links.values()] }, sources, ghosts: new Map() };
 }

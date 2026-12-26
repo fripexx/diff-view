@@ -16,7 +16,13 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
-import { applicationScheme, commitTimeline, type Project } from '@/entities/review';
+import {
+  applicationScheme,
+  canEnter,
+  commitTimeline,
+  insideScheme,
+  type Project,
+} from '@/entities/review';
 import { editDraft, useDraft, useTargets } from '@/features/edit-draft';
 import { explore, useExplore, type ExploreState } from '@/features/explore';
 import { useReview } from '@/features/open-review';
@@ -35,6 +41,7 @@ import {
 } from '@/shared/scheme';
 import { Icon } from '@/shared/ui';
 import { startAdding } from '../../model/startAdding';
+import { GoToButton } from '../GoToButton';
 import { nodeTypes, type SchemeNode } from './Items';
 import { DrawnLine, edgeTypes, Labels, LinesKey, type LinkEdge } from './Links';
 import { canLink, useLook } from './look';
@@ -51,6 +58,11 @@ const MINIMAP_WIDTH = 200;
 const ZOOM_STEP = 1.25;
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 2;
+/** The next level is offered from here on: closer than this, or this much smaller than the whole. */
+const ENTER_ZOOM = 1.1;
+const LEAVE_SHARE = 0.8;
+/** One long column of files may take more lanes than a layer. */
+const INSIDE_LANES = 5;
 const ARROWS: Record<string, [x: number, y: number]> = {
   ArrowLeft: [60, 0],
   ArrowRight: [-60, 0],
@@ -60,7 +72,10 @@ const ARROWS: Record<string, [x: number, y: number]> = {
 const isCalm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const labelOf = (project: Project, id: string): string =>
-  project.modules.get(id)?.short ?? project.elements.get(id)?.short ?? id;
+  project.modules.get(id)?.short ??
+  project.elements.get(id)?.short ??
+  project.files.get(id)?.short ??
+  id;
 
 function toState(
   state: ExploreState,
@@ -72,9 +87,8 @@ function toState(
   const ids = model.columns.flatMap(({ items }) =>
     items.flatMap((item) => [item.id, ...(item.rows ?? []).map((row) => row.id)]),
   );
-  const here = state.place.kind === 'module' ? state.place.id : null;
   return {
-    selected: query === '' ? (state.selected ?? here) : null,
+    selected: query === '' ? state.selected : null,
     ...rest,
     time: state.mode === 'design' ? 1 : state.time,
     found:
@@ -89,14 +103,14 @@ function toState(
   };
 }
 
-function toNodes({ boxes, columns }: SchemePlaces, isDesign: boolean): SchemeNode[] {
+function toNodes({ boxes, columns }: SchemePlaces, canLink: boolean): SchemeNode[] {
   const common = (id: string) => {
     const { x, y, width, height } = boxes.get(id)!;
     return { id, position: { x, y }, width, height };
   };
   return columns.flatMap(({ column }) =>
     column.items.flatMap((item): SchemeNode[] => [
-      { ...common(item.id), type: item.rows === null ? 'card' : 'frame', data: { item, canStart: isDesign && item.status !== 'removed' } },
+      { ...common(item.id), type: item.rows === null ? 'card' : 'frame', data: { item, canStart: canLink && item.status !== 'removed' } },
       ...(item.rows ?? []).map((row, index, rows): SchemeNode => ({
         ...common(row.id),
         type: 'row',
@@ -261,6 +275,8 @@ function useCamera(places: SchemePlaces, stage: Size, project: Project) {
   const flow = useReactFlow();
   /** The person has moved the picture, so another size of the stage does not reset it. */
   const isMoved = useRef(false);
+  /** Zoom at which the whole scheme is in sight. */
+  const whole = useRef(1);
   const room = {
     ...{ top: HEAD + 7, width: stage.width },
     height: stage.height - HEAD - 7 - (stage.width > 680 ? 48 : 12),
@@ -277,6 +293,7 @@ function useCamera(places: SchemePlaces, stage: Size, project: Project) {
     const zoom = Math.min(
       ...[1, (stage.width - 40) / places.width, (room.height - 7) / places.height],
     );
+    whole.current = zoom;
     const all = { x: 0, y: 0, width: places.width, height: places.height };
     if (isAll || zoom >= TINY) return centreOn(all, Math.max(zoom, MIN_ZOOM));
     // The whole scheme would be too small to read, so it opens at what matters.
@@ -284,7 +301,10 @@ function useCamera(places: SchemePlaces, stage: Size, project: Project) {
     const ids = [
       selected,
       place.kind === 'application' ? null : place.id,
-      ...[...project.modules.values()].flatMap(({ id, status }) => (status === null ? [] : [id])),
+      // Inside of a module its own files matter more than its neighbours.
+      ...[...project.files.values(), ...project.modules.values()].flatMap(({ id, status }) =>
+        status === null ? [] : [id],
+      ),
     ];
     const column = places.columns.find((item) => ids.includes(item.column.id));
     const start = ids.map((id) => places.boxes.get(id ?? '')).find(Boolean);
@@ -334,7 +354,7 @@ function useCamera(places: SchemePlaces, stage: Size, project: Project) {
     centreOn(box, zoom, 200);
   };
 
-  return { flow, isMoved, fit, keepPlace, reveal };
+  return { flow, isMoved, whole, fit, keepPlace, reveal };
 }
 
 function Scheme({ project }: { project: Project }) {
@@ -346,7 +366,17 @@ function Scheme({ project }: { project: Project }) {
 
   const steps = useReview((state) => state.steps);
 
-  const level = useMemo(() => applicationScheme(project, { canAdd: isDesign }), [project, isDesign]);
+  const inside = useExplore(({ place }) => {
+    const id = place.kind === 'module' ? place.id : '';
+    return project.elements.has(id) || project.modules.has(id) ? id : null;
+  });
+  const level = useMemo(
+    () =>
+      inside === null
+        ? applicationScheme(project, { canAdd: isDesign })
+        : insideScheme(project, inside),
+    [project, isDesign, inside],
+  );
   const model = level.scheme;
   const timeline = useMemo(
     () =>
@@ -355,7 +385,10 @@ function Scheme({ project }: { project: Project }) {
         : commitTimeline(project, level, steps),
     [project, level, steps, isDesign],
   );
-  const arranged = useMemo(() => arrangeScheme(model, { isCalm: isDesign }), [model, isDesign]);
+  const arranged = useMemo(
+    () => arrangeScheme(model, { isCalm: isDesign, ...(inside && { maxLanes: INSIDE_LANES }) }),
+    [model, isDesign, inside],
+  );
   const places = useMemo(
     () => placeScheme(arranged, { cards, columns, descriptions }),
     [arranged, cards, columns, descriptions],
@@ -364,7 +397,7 @@ function Scheme({ project }: { project: Project }) {
   const linking = useLinking(project);
   /** The link is drawn with the pointer held down. */
   const [isDrawing, setDrawing] = useState(false);
-  const nodes = useMemo(() => toNodes(places, isDesign), [places, isDesign]);
+  const nodes = useMemo(() => toNodes(places, isDesign && inside === null), [places, isDesign, inside]);
   const edges = useMemo(
     () =>
       model.links.flatMap((link): LinkEdge[] => {
@@ -380,7 +413,7 @@ function Scheme({ project }: { project: Project }) {
   const { zoom } = useViewport();
 
   /** What has been fitted: something else gets a new view, a new distance does not. */
-  const scope = `${isDesign} ${project.data.base} ${project.data.head} ${descriptions} ${fitRequest}`;
+  const scope = `${inside} ${isDesign} ${project.data.base} ${project.data.head} ${descriptions} ${fitRequest}`;
   const shown = useRef<{ scope: string; places: SchemePlaces; size: Size } | null>(null);
   useLayoutEffect(() => {
     if (size.width === 0 || size.height === 0) return;
@@ -399,7 +432,16 @@ function Scheme({ project }: { project: Project }) {
     if (entering !== null) explore.goTo({ kind: 'module', id: entering });
   }, [entering]);
 
-  const pick: NodeMouseHandler<SchemeNode> = (_, node) => {
+  /** Opens a module or an element from inside, and the code of a file. */
+  const open: NodeMouseHandler<SchemeNode> = (_, node) => {
+    const id = level.ghosts.get(node.id) ?? node.id;
+    if (useDraft.getState().linking !== null) return;
+    if (project.files.has(id)) explore.openFile(id, id, { tab: 'code' });
+    else if (canEnter(project, id)) explore.goTo({ kind: 'module', id });
+  };
+  const pick: NodeMouseHandler<SchemeNode> = (event, node) => {
+    // The second click of a double one would take the choice back.
+    if (event.detail > 1) return;
     const id = level.ghosts.get(node.id) ?? node.id;
     if (useDraft.getState().linking !== null) {
       if (canLink(id)) void editDraft.finishLinking(id);
@@ -408,6 +450,31 @@ function Scheme({ project }: { project: Project }) {
     const state = useExplore.getState();
     explore.select(id === state.selected && state.file === null ? null : id);
   };
+  /** What is under the pointer, or in the middle when there is no pointer. */
+  const aim = useRef<string | null>(null);
+  const suggest = (now: number): void => {
+    const { offer, place } = useExplore.getState();
+    const id = aim.current === null ? null : (level.ghosts.get(aim.current) ?? aim.current);
+    let next: typeof offer = null;
+    if (useDraft.getState().linking !== null) next = null;
+    else if (now < camera.whole.current * LEAVE_SHARE) {
+      if (place.kind !== 'application') next = { kind: 'up' };
+    } else if (now > ENTER_ZOOM && id !== null) {
+      if (project.files.has(id)) next = { kind: 'open', id };
+      else if (id !== inside && canEnter(project, id)) next = { kind: 'enter', id };
+    }
+    const isSame = JSON.stringify(next) === JSON.stringify(offer);
+    if (!isSame) useExplore.setState({ offer: next });
+  };
+  const nearest = (): string | null => {
+    const { x, y, zoom: now } = camera.flow.getViewport();
+    const [cx, cy] = [(size.width / 2 - x) / now, ((size.height + HEAD) / 2 - y) / now];
+    const isUnder = ({ x: left, y: top, width, height }: Box): boolean =>
+      cx >= left && cx <= left + width && cy >= top && cy <= top + height;
+    // Rows come after their frame, and they say more.
+    return [...places.boxes].filter(([, box]) => isUnder(box)).at(-1)?.[0] ?? null;
+  };
+  useEffect(() => () => useExplore.setState({ offer: null }), [inside]);
   const zoomBy = (factor: number): void => {
     camera.isMoved.current = true;
     const { x, y, zoom: now } = camera.flow.getViewport();
@@ -415,6 +482,8 @@ function Scheme({ project }: { project: Project }) {
     const [cx, cy] = [size.width / 2, (size.height + HEAD) / 2];
     const share = next / now;
     void camera.flow.setViewport({ x: cx - (cx - x) * share, y: cy - (cy - y) * share, zoom: next });
+    if (factor > 1) aim.current = nearest() ?? aim.current;
+    suggest(next);
   };
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey) return;
@@ -474,13 +543,19 @@ function Scheme({ project }: { project: Project }) {
         onMoveStart={(event) => {
           if (event) camera.isMoved.current = true;
         }}
+        onMove={(event, viewport) => {
+          if (event && 'deltaY' in event) suggest(viewport.zoom);
+        }}
+        onNodeDoubleClick={open}
         onNodeClick={pick}
         onNodeMouseEnter={(_, { id }) => {
           hover(id);
+          aim.current = id;
           if (linking !== null) editDraft.aimAt(id);
         }}
         onNodeMouseLeave={() => {
           hover(null);
+          aim.current = null;
           if (linking !== null) editDraft.aimAt(null);
         }}
         onPaneClick={() => {
@@ -492,6 +567,13 @@ function Scheme({ project }: { project: Project }) {
       </ReactFlow>
       <Heads places={places} />
       <LinesKey />
+      <GoToButton
+        project={project}
+        onWheel={(event) => {
+          event.preventDefault();
+          zoomBy(Math.exp(-event.deltaY * 0.0018));
+        }}
+      />
       <div className="cam" role="group" aria-label="Камера">
         <button title="Наблизити" aria-label="Наблизити" onClick={() => zoomBy(ZOOM_STEP)}>
           <Icon name="plus" />

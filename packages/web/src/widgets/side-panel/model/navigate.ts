@@ -1,4 +1,4 @@
-import type { Problem, Project } from '@/entities/review';
+import { isFileOf, type Problem, type Project } from '@/entities/review';
 import { explore, useExplore, type FileTab } from '@/features/explore';
 
 /** Opens the code of a file. The tree marks the file, or the module when files are not shown. */
@@ -10,7 +10,7 @@ export function openFile(
   const file = project.files.get(id);
   if (!file) return;
   const { place, fileTab } = useExplore.getState();
-  const block = place.kind === 'module' && place.id === file.module ? id : file.module;
+  const block = place.kind === 'module' && isFileOf(project, place.id, file) ? id : file.module;
   // Figures about the previous file are no reason to hide the code of the next one.
   const tab = options.tab ?? (fileTab === 'info' ? 'code' : fileTab);
   explore.openFile(id, block, { ...options, tab });
