@@ -96,10 +96,9 @@ describe('screen', () => {
   });
 
   it('knows old and new names of the views', async () => {
-    for (const view of ['tree', 'floors', '2d', '3d'] as const) {
-      expect((await show({ view })).note).toBeUndefined();
+    for (const view of ['tree', 'floors', 'scheme', '2d', '3d'] as const) {
+      expect(await show({ view })).toMatchObject({ screens: 0 });
     }
-    expect((await show({ view: 'scheme' })).note).toContain('ще не готовий');
   });
 
   it('refuses another project, another site and unknown wishes', async () => {

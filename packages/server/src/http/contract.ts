@@ -114,8 +114,6 @@ export interface ScreenRequest {
 export interface ScreenAnswer {
   /** How many open pages have got the request. */
   screens: number;
-  /** A part of the request that could not be fulfilled. */
-  note?: string | undefined;
 }
 
 export type { LinkTarget, PlanComparison, PlanInfo };

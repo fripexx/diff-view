@@ -1,4 +1,4 @@
-import type { Description, NodeChange } from '@archview/core';
+import type { Description, NodeChange, SharedElement } from '@archview/core';
 import type { ReviewData } from '@archview/server';
 import type { Status } from '@/shared/scene';
 import { describeProblems, type Problem } from './problems';
@@ -50,6 +50,30 @@ export interface ProjectModule {
   oldDescription: Description | null | undefined;
 }
 
+/** A direct child of a folder in the shared layer: a component, a service or a single file. */
+export interface ProjectElement {
+  id: string;
+  name: string;
+  short: string;
+  kind: SharedElement['kind'];
+  /** The folder of the shared layer that holds it. */
+  module: string;
+  status: Status | null;
+  before: number;
+  after: number;
+  /** Short path of the old place. */
+  movedFrom: string | null;
+  /** Ids of its files, also of those that the branch has removed. */
+  files: string[];
+  description: Description | null | undefined;
+  oldDescription: Description | null | undefined;
+}
+
+/** What code of a module takes from an element, or from its folder when that is unknown. */
+export interface ElementLink extends ProjectLink {
+  names: string[];
+}
+
 export interface ProjectLayer {
   id: string;
   name: string;
@@ -79,9 +103,21 @@ export interface Project {
   outside: ProjectFile[];
   moduleLinks: ProjectLink[];
   fileLinks: ProjectLink[];
+  elements: ReadonlyMap<string, ProjectElement>;
+  /** Ends are elements, or modules where there is no element. */
+  elementLinks: ElementLink[];
   problems: Problem[];
   /** Module that stands for a container or a file; null outside of the layers. */
   moduleOf: (id: string) => string | null;
+}
+
+/** Other modules that use an element; links that the branch has removed do not count. */
+export function usersOf({ elementLinks, elements }: Project, id: string): string[] {
+  const users = elementLinks
+    .filter((link) => link.to === id && link.status !== 'removed')
+    .map((link) => elements.get(link.from)?.module ?? link.from);
+  const own = elements.get(id)?.module;
+  return [...new Set(users)].filter((user) => user !== own);
 }
 
 /** Usual order of segments, the lowest slab first; others follow by name. */
@@ -158,6 +194,94 @@ function mergeLinks(
     });
   }
   return [...merged.values()];
+}
+
+function collectElements(
+  { review }: ReviewData,
+  oldDescriptions: ReadonlyMap<string, Description | null>,
+  shorten: (path: string) => string,
+  moduleOf: (id: string) => string | null,
+): Map<string, ProjectElement> {
+  const { head, elements: changes } = review.diff;
+  const byId = new Map(changes.map((change) => [change.id, change]));
+  const gone = changes.flatMap(({ status, before }) =>
+    status === 'removed' && before ? [before] : [],
+  );
+  const result = new Map<string, ProjectElement>();
+  for (const element of [...head.elements, ...gone]) {
+    const { id, name, path, kind, parent, loc } = element;
+    const module = moduleOf(parent);
+    if (module === null) continue;
+    const change = byId.get(id);
+    const old = change?.before;
+    const isGone = change?.status === 'removed';
+    result.set(id, {
+      ...{ id, name, kind, module, short: shorten(path), status: change?.status ?? null },
+      before: change ? (old?.loc ?? 0) : loc,
+      after: isGone ? 0 : loc,
+      movedFrom: change?.status === 'moved' && old ? shorten(old.path) : null,
+      files: [...new Set([...element.files, ...(change?.status === 'changed' ? (old?.files ?? []) : [])])],
+      description: isGone ? undefined : element.description,
+      oldDescription: oldDescriptions.get(id),
+    });
+  }
+  return result;
+}
+
+function collectElementLinks(
+  { review }: ReviewData,
+  elements: ReadonlyMap<string, ProjectElement>,
+  moduleOf: (id: string) => string | null,
+  { fileLinks, moduleLinks }: Pick<Project, 'fileLinks' | 'moduleLinks'>,
+): ElementLink[] {
+  const { head, elementLinks: changes } = review.diff;
+  const shared = new Set([...elements.values()].map((element) => element.module));
+  const placeOf = (id: string): string | null => (elements.has(id) ? id : moduleOf(id));
+  const links = new Map<string, ElementLink>();
+  const add = (from: string, to: string, link: Omit<ElementLink, 'id' | 'from' | 'to'>): void => {
+    const [start, end] = [placeOf(from), placeOf(to)];
+    if (start === null || end === null || start === end) return;
+    const id = linkId(start, end);
+    links.set(id, { ...link, id, from: start, to: end });
+  };
+  const statuses = new Map(changes.map(({ from, to, status }) => [linkId(from, to), status]));
+  const namesOf = (names: { name: string }[]): string[] => names.map(({ name }) => name);
+  for (const { from, to, imports, names } of head.elementLinks) {
+    const status = statuses.get(linkId(from, to)) === 'added' ? 'added' : null;
+    const before = status === null ? imports : 0;
+    add(from, to, { before, after: imports, status, problems: [], names: namesOf(names) });
+  }
+  for (const { from, to, status, link } of changes) {
+    if (status !== 'removed') continue;
+    const names = namesOf(link.names);
+    add(from, to, { before: link.imports, after: 0, status, problems: [], names });
+  }
+
+  // A problem belongs to the exact link when the files tell it, otherwise to the whole folder.
+  const ownerOf = new Map(
+    [...elements.values()].flatMap(({ id, files }) => files.map((file) => [file, id] as const)),
+  );
+  const blame = (from: string, to: string, link: ProjectLink): void => {
+    const id = linkId(from, to);
+    const known = links.get(id) ?? { ...link, id, from, to, problems: [], names: [] };
+    links.set(id, { ...known, problems: [...new Set([...known.problems, ...link.problems])] });
+  };
+  const told = new Set<Problem>();
+  for (const link of fileLinks) {
+    if (link.problems.length === 0) continue;
+    const from = ownerOf.get(link.from) ?? moduleOf(link.from);
+    const to = ownerOf.get(link.to) ?? moduleOf(link.to);
+    if (from === null || to === null || from === to) continue;
+    if (!shared.has(moduleOf(link.from) ?? '') && !shared.has(moduleOf(link.to) ?? '')) continue;
+    blame(from, to, link);
+    for (const problem of link.problems) told.add(problem);
+  }
+  for (const link of moduleLinks) {
+    if (!shared.has(link.from) && !shared.has(link.to)) continue;
+    const problems = link.problems.filter((problem) => !told.has(problem));
+    if (problems.length > 0) blame(link.from, link.to, { ...link, problems });
+  }
+  return [...links.values()];
 }
 
 export function buildProject(data: ReviewData): Project {
@@ -327,6 +451,9 @@ export function buildProject(data: ReviewData): Project {
     return { ...link, problems: [...link.problems, ...own] };
   });
 
+  const elements = collectElements(data, oldDescriptions, shorten, moduleOf);
+  const elementLinks = collectElementLinks(data, elements, moduleOf, { fileLinks, moduleLinks });
+
   const layers = layerEntries.map((layer): ProjectLayer => ({
     id: layer.id,
     name: lastPart(layer.path),
@@ -338,6 +465,7 @@ export function buildProject(data: ReviewData): Project {
 
   return {
     ...{ data, layers, modules, files, moduleLinks, fileLinks, problems, moduleOf },
+    ...{ elements, elementLinks },
     name: diff.head.project.name,
     outside: [...files.values()].filter((file) => file.module === null),
   };

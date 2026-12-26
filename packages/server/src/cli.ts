@@ -22,7 +22,7 @@ const USAGE = `Використання:
   archview check <шлях> [--config <файл>] [--out <файл>]
   archview diff <шлях> [--base <гілка>] [--head <гілка>] [--config <файл>] [--out <файл>]
   archview open <шлях> [--base <гілка>] [--head <гілка>] [--config <файл>] [--mode <режим>] [--port <номер>] [--no-open]
-  archview show <шлях> [--view tree|floors] [--mode <режим>] [--links all|usual] [--highlight changes|violations] [--module <модуль>] [--file <файл>] [--port <номер>] [--no-open]
+  archview show <шлях> [--view tree|floors|scheme] [--mode <режим>] [--links all|usual] [--highlight changes|violations] [--module <модуль>] [--file <файл>] [--port <номер>] [--no-open]
   archview plan <шлях> [--plan <номер>] [--out <файл>]
   archview compare <шлях> [--plan <номер>] [--base <гілка>] [--head <гілка>] [--out <файл>]
   archview claude <шлях> [--base <гілка>]
@@ -48,7 +48,7 @@ const USAGE = `Використання:
   --port <номер>    порт екрана, типово 4400 або вільний
   --no-open         не відкривати браузер, лише показати адресу
   --mode <режим>    що відкрити першим: review або design
-  --view <вигляд>   tree: 3D-дерево; floors: поверхи (також 3d і 2d)
+  --view <вигляд>   tree: 3D-дерево; floors: поверхи (також 3d і 2d); scheme: схема з картками
   --links <які>     all: усі звʼязки; usual: лише важливі
   --highlight <що>  changes або violations
   --module <модуль> вибрати модуль, наприклад features/share; порожнє значення знімає вибір
@@ -148,11 +148,10 @@ async function run(args: string[]): Promise<void> {
         option === undefined ? 'Не сказано, що показати' : `Неправильне значення --${String(option)}`,
       );
     }
-    const { screens, note, address } = await showOnScreen(
+    const { screens, address } = await showOnScreen(
       { path, ...(port === undefined ? {} : { port: Number(port) }) },
       wanted.data,
     );
-    if (note !== undefined) console.log(note);
     if (screens > 0) console.log(`Показано на відкритих екранах: ${screens}`);
     else {
       console.log(`Відкритих екранів немає. Адреса: ${address}`);

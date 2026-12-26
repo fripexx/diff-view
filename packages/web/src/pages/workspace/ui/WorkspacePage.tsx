@@ -50,7 +50,7 @@ export function WorkspacePage() {
 
   useEffect(() => {
     if (!project) return;
-    const { data, name, modules, files, layers } = project;
+    const { data, name, modules, elements, files, layers } = project;
     document.title = isDesign ? `Чернетка · ${name}` : `${data.head} · ${name}`;
     // The opened level may be missing in other branches.
     const { place, selected } = useExplore.getState();
@@ -61,7 +61,7 @@ export function WorkspacePage() {
     if (!isKnown) explore.goTo({ kind: 'application' });
     else if (!isDesign) {
       useExplore.setState({ selected: null, isPeeking: false, file: null, time: 1 });
-    } else if (selected !== null && !modules.has(selected) && !files.has(selected)) {
+    } else if (selected !== null && ![modules, elements, files].some((all) => all.has(selected))) {
       explore.select(null);
     }
     showPending(project);

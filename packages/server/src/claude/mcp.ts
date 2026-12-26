@@ -249,11 +249,10 @@ export function createMcpServer(options: ProjectOptions): McpServer {
       },
     },
     guarded(async (view) => {
-      const { screens, note, address } = await showOnScreen(options, view);
+      const { screens, address } = await showOnScreen(options, view);
       return {
         shown_on_screens: screens,
         ...(screens > 0 ? {} : { open: address }),
-        ...(note === undefined ? {} : { note }),
       };
     }),
   );

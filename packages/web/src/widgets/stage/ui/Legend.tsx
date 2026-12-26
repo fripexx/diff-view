@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { useExplore } from '@/features/explore';
 
 /** A slab of a block in the drawing: its base is at `y`. */
@@ -27,9 +28,52 @@ const KEYS = [
   ['moved', 'Переміщене'],
 ] as const;
 
+const LINES = [
+  ['var(--ink-soft)', 'імпорт'],
+  ['var(--violation)', 'порушення'],
+] as const;
+
+function SchemeLegend() {
+  return (
+    <>
+      <h3>Як читати схему</h3>
+      <div className="leg wide">
+        <p>
+          <b>Кожна картка</b> є модулем. Стовпці йдуть від верхнього шару до нижнього. Довгий шар
+          стоїть у кілька рядів поруч.
+        </p>
+        <p>
+          <b>Лінія</b> веде зліва направо, від того, хто імпортує, до того, від кого він залежить.
+          Порушення позначено червоним.
+        </p>
+        <p>
+          <b>shared</b> розкрито: ui, api, lib та інші папки поводяться як шари, а їхні елементи як
+          модулі. Число праворуч показує, скільки модулів використовують елемент. Звичайні лінії до
+          shared зʼявляються, коли вибрати або навести картку чи елемент.
+        </p>
+        <p>
+          <b>Опис</b> узято з першого абзацу README.md модуля. Курсивом написано там, де README
+          немає.
+        </p>
+        <div className="keys">
+          {LINES.map(([color, title]) => (
+            <span className="ln" key={title} style={{ '--e': color } as CSSProperties}>
+              <i />
+              {title}
+            </span>
+          ))}
+        </div>
+        <p className="soft">Схему малює React Flow (MIT).</p>
+      </div>
+    </>
+  );
+}
+
 export function Legend() {
+  const isScheme = useExplore((state) => state.view === 'scheme');
   const isDiff = useExplore((state) => state.lens === 'diff');
   const isModule = useExplore((state) => state.place.kind === 'module');
+  if (isScheme) return <SchemeLegend />;
   return (
     <>
       <h3>Що означають блоки й кольори</h3>

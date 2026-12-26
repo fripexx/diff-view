@@ -153,3 +153,5 @@ details.more{margin:16px 0 0;border:1px solid var(--line);border-radius:6px}deta
 .note code{overflow-wrap:anywhere}
 #labels.linking .lab{pointer-events:auto;cursor:pointer}
 @media(max-width:560px){.many .extra,.many .keep>span{display:none}.many .keep{padding:0 8px}}
+.leg.wide{grid-template-columns:minmax(0,1fr)}.leg .ln{display:flex;align-items:center;gap:6px}.leg .ln i{width:18px;border-top:2px solid var(--e)}.leg .ln .da{border-top-style:dashed}
+@container(max-width:460px){.tools{flex-wrap:wrap}.tools .seg button{padding:0 8px}}

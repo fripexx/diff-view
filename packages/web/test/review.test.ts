@@ -7,7 +7,8 @@ import { BASE, createShelf, HEAD } from '../../../fixtures/shelf.js';
 import { createReviews } from '../../server/src/http/reviews.js';
 import { createApp } from '../../server/src/http/app.js';
 import { applicationLevel, moduleLevel, type Level } from '@/entities/review/model/levels';
-import { buildProject, type Project } from '@/entities/review/model/project';
+import { buildProject, usersOf, type Project } from '@/entities/review/model/project';
+import { applicationScheme } from '@/entities/review/model/scheme';
 import { commitTimeline } from '@/entities/review/model/timeline';
 
 let folder: string;
@@ -214,5 +215,39 @@ describe('draft', () => {
     expect(applicationLevel(draft, { canAdd: true }).scene.floors.map((floor) => floor.canAdd)).toEqual(
       [false, true, true, true, true, true],
     );
+  });
+});
+
+describe('scheme', () => {
+  it('has every module and every element of head', () => {
+    const { head } = data.review.diff;
+    const items = applicationScheme(project).columns.flatMap((column) => column.items);
+    const present = [...project.modules.values()].filter(({ status }) => status !== 'removed');
+    expect(items.map(({ id }) => id).sort()).toEqual(present.map(({ id }) => id).sort());
+    const rows = items.flatMap(({ rows: own }) => own ?? []);
+    expect(rows.map(({ id }) => id).sort()).toEqual(head.elements.map(({ id }) => id).sort());
+  });
+
+  it('leads links to elements instead of folders of the shared layer', () => {
+    const { head } = data.review.diff;
+    const { links, columns } = applicationScheme(project);
+    const known = new Set(
+      columns.flatMap(({ items }) =>
+        items.flatMap(({ id, rows }) => [id, ...(rows ?? []).map((row) => row.id)]),
+      ),
+    );
+    expect(links.filter(({ from, to }) => !known.has(from) || !known.has(to))).toEqual([]);
+    const folders = new Set(head.elements.map(({ parent }) => parent));
+    const plain = links.filter((link) => !link.quiet);
+    const expected = head.rollups.modules.filter(
+      ({ from, to }) => !folders.has(from) && !folders.has(to),
+    );
+    expect(plain).toHaveLength(expected.length);
+    expect(links.length - plain.length).toBeGreaterThanOrEqual(head.elementLinks.length);
+  });
+
+  it('counts the modules that use an element', () => {
+    const used = [...project.elements.values()].filter(({ id }) => usersOf(project, id).length > 0);
+    expect(used.length).toBeGreaterThan(0);
   });
 });

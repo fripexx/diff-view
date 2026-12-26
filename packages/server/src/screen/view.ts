@@ -12,7 +12,7 @@ export const screenViewSchema = z
       .enum(['tree', 'floors', 'scheme', '2d', '3d'])
       .optional()
       .describe(
-        'tree: 3D tree; floors: the same blocks flat, in rows by layers; scheme: not ready yet. 3d and 2d are old names of tree and floors',
+        'tree: 3D tree; floors: the same blocks flat, in rows by layers; scheme: cards of modules from left to right by layers, with descriptions and with every element of the shared layer. 3d and 2d are old names of tree and floors',
       ),
     mode: z.enum(['review', 'design']).optional().describe('Compare branches, or the draft'),
     links: z

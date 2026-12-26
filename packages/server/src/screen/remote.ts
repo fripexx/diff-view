@@ -9,7 +9,6 @@ import { addressOf } from './view.js';
 const recordSchema = z.object({ port: z.int().positive() });
 const answerSchema = z.object({
   screens: z.int().nonnegative(),
-  note: z.string().optional(),
 }) satisfies z.ZodType<ScreenAnswer>;
 const WAIT = 20_000;
 

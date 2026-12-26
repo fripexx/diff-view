@@ -42,14 +42,52 @@ export interface ExploreState {
   angle: ViewAngle | null;
   spread: number;
   rise: number;
+  scheme: SchemeSettings;
+  /** Grows when the scheme has to be shown as a whole again. */
+  fitRequest: number;
   time: number;
   isPlaying: boolean;
   isPanelOpen: boolean;
-  /** Something to tell the person once, such as a wish that cannot be fulfilled. */
-  notice: string | null;
   offer: Offer | null;
   /** Module the camera is diving into before its level opens. */
   entering: string | null;
+}
+
+/** How the scheme looks. Its distances have nothing to do with those of the tree. */
+export interface SchemeSettings {
+  /** 1 is the normal distance. */
+  cards: number;
+  columns: number;
+  descriptions: boolean;
+  /** Links between modules that nobody has asked for. */
+  plainLinks: boolean;
+}
+
+const SCHEME_KEY = 'archview-scheme';
+const NORMAL_SCHEME: SchemeSettings = { cards: 1, columns: 1, descriptions: true, plainLinks: true };
+/** Closer cards would touch each other. */
+export const SCHEME_GAPS = { cards: { min: 1, max: 2 }, columns: { min: 0.9, max: 2 } };
+
+function readScheme(): SchemeSettings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SCHEME_KEY) ?? 'null') as SchemeSettings;
+    const { cards, columns } = SCHEME_GAPS;
+    const isFine =
+      saved.cards >= cards.min &&
+      saved.cards <= cards.max &&
+      saved.columns >= columns.min &&
+      saved.columns <= columns.max;
+    if (isFine) {
+      return {
+        ...{ cards: saved.cards, columns: saved.columns },
+        descriptions: saved.descriptions !== false,
+        plainLinks: saved.plainLinks !== false,
+      };
+    }
+  } catch {
+    // The same as for the tree.
+  }
+  return NORMAL_SCHEME;
 }
 
 const GAPS_KEY = 'archview-gaps';
@@ -69,10 +107,7 @@ function readMode(): Mode {
   return new URLSearchParams(location.search).get('mode') === 'design' ? 'design' : 'review';
 }
 
-const SCHEME_IS_NOT_READY = 'Вигляд «Схема» ще не готовий, тому показано попередній.';
-
-const wanted = readLook(location.search);
-const look = { ...wanted, view: wanted.view === 'scheme' ? 'tree' : wanted.view } as const;
+const look = readLook(location.search);
 
 export const useExplore = create<ExploreState>(() => ({
   mode: readMode(),
@@ -89,10 +124,11 @@ export const useExplore = create<ExploreState>(() => ({
   onlyChanged: false,
   angle: look.view === 'floors' ? 'flat' : 'normal',
   ...readGaps(),
+  scheme: readScheme(),
+  fitRequest: 0,
   time: 1,
   isPlaying: false,
   isPanelOpen: true,
-  notice: wanted.view === 'scheme' ? SCHEME_IS_NOT_READY : null,
   offer: null,
   entering: null,
 }));
@@ -212,13 +248,13 @@ export const explore = {
   },
 
   setView(view: View): void {
-    if (view === 'scheme') set({ notice: SCHEME_IS_NOT_READY });
+    if (view === 'scheme') set({ view, offer: null });
     else explore.setAngle(view === 'floors' ? 'flat' : 'normal');
   },
 
   /** The floors are the tree unfolded, so an angle also tells which of the two is shown. */
   setAngle(angle: ViewAngle): void {
-    set({ angle, view: angle === 'flat' ? 'floors' : 'tree', notice: null });
+    set({ angle, view: angle === 'flat' ? 'floors' : 'tree' });
   },
 
   setGaps(gaps: Partial<typeof NORMAL>): void {
@@ -228,6 +264,17 @@ export const explore = {
   },
   resetGaps(): void {
     explore.setGaps(NORMAL);
+  },
+
+  setScheme(change: Partial<SchemeSettings>): void {
+    set(({ scheme }) => ({ scheme: { ...scheme, ...change } }));
+    localStorage.setItem(SCHEME_KEY, JSON.stringify(get().scheme));
+  },
+
+  /** Back to the normal distances, with everything in sight. */
+  resetSchemeGaps(): void {
+    explore.setScheme({ cards: 1, columns: 1 });
+    set(({ fitRequest }) => ({ fitRequest: fitRequest + 1 }));
   },
 
   /** Moves to the next or the previous commit. */

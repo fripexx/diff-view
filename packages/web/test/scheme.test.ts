@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import {
+  arrangeScheme,
+  lookAtScheme,
+  placeLabels,
+  placeScheme,
+  routeLink,
+  type Box,
+  type SchemeItem,
+  type SchemeLink,
+  type SchemeModel,
+  type SchemePlaces,
+  type SchemeState,
+} from '@/shared/scheme';
+
+const item = (id: string, rows: string[] | null = null): SchemeItem => ({
+  ...{ id, label: id, title: id, icon: 'file', color: 'app', figure: '', status: null },
+  description: { text: '', isGuess: false, source: '' },
+  rows:
+    rows?.map((row) => ({
+      ...{ id: `${id}/${row}`, label: row, title: row, icon: 'file', figure: '', status: null },
+    })) ?? null,
+});
+const link = (from: string, to: string, change: Partial<SchemeLink> = {}): SchemeLink => ({
+  ...{ id: `${from}>${to}`, from, to, imports: 1, name: '', status: null, bad: false },
+  quiet: to.includes('/'),
+  ...change,
+});
+const column = (id: string, items: SchemeItem[]) => ({
+  ...{ id, label: id, count: items.length, canSelect: true, items },
+});
+const many = (prefix: string, count: number): SchemeItem[] =>
+  Array.from({ length: count }, (_, index) => item(`${prefix}${index}`));
+
+const model: SchemeModel = {
+  columns: [
+    column('pages', many('p', 4)),
+    column('features', many('f', 40)),
+    column('shared', [
+      item('ui', Array.from({ length: 30 }, (_, index) => `e${index}`)),
+      item('lib', ['date', 'text']),
+      item('api', ['http']),
+    ]),
+  ],
+  links: [
+    link('p0', 'f39'),
+    link('p3', 'f0'),
+    link('p0', 'ui/e1', { name: 'e1' }),
+    link('ui/e1', 'lib/date'),
+    link('lib/text', 'api/http', { bad: true }),
+  ],
+};
+const everyId = model.columns.flatMap(({ items }) =>
+  items.flatMap(({ id, rows }) => [id, ...(rows ?? []).map((row) => row.id)]),
+);
+const normal = { cards: 1, columns: 1, descriptions: true };
+const arranged = arrangeScheme(model);
+
+const overlap = (a: Box, b: Box): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/** Who stands above or to the left of whom. */
+const orderOf = ({ boxes }: SchemePlaces): string[] =>
+  [...boxes].sort(([, a], [, b]) => a.x - b.x || a.y - b.y).map(([id]) => id);
+
+describe('layout of the scheme', () => {
+  const variants = [1, 2].flatMap((cards) =>
+    [0.9, 2].flatMap((columns) =>
+      [true, false].map((descriptions) => ({ cards, columns, descriptions })),
+    ),
+  );
+
+  it.each(variants)('has no overlaps and keeps the order: %o', (size) => {
+    const places = placeScheme(arranged, size);
+    expect([...places.boxes.keys()].sort()).toEqual([...everyId].sort());
+    const items = model.columns.flatMap(({ items: own }) => own.map(({ id }) => id));
+    for (const [index, a] of items.entries()) {
+      for (const b of items.slice(index + 1)) {
+        expect(overlap(places.boxes.get(a)!, places.boxes.get(b)!), `${a} ${b}`).toBe(false);
+      }
+    }
+    expect(orderOf(places)).toEqual(orderOf(placeScheme(arranged, normal)));
+    for (const { x, y, width, height } of places.boxes.values()) {
+      expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
+      expect(x + width).toBeLessThanOrEqual(places.width + 0.01);
+      expect(y + height).toBeLessThanOrEqual(places.height + 0.01);
+    }
+  });
+
+  it('moves cards apart by the rule of the design system and keeps their size', () => {
+    const [first, second] = arranged[0]!.lanes[0]!;
+    const gapAt = (cards: number, descriptions: boolean): number => {
+      const { boxes } = placeScheme(arranged, { cards, columns: 1, descriptions });
+      const [a, b] = [boxes.get(first!.id)!, boxes.get(second!.id)!];
+      expect(a.height).toBe(descriptions ? 116 : 62);
+      return b.y - a.y - a.height;
+    };
+    expect([gapAt(1, true), gapAt(2, true), gapAt(2, false)]).toEqual([16, 148, 94]);
+    const widthAt = (columns: number): number => {
+      const [a, b] = placeScheme(arranged, { ...normal, columns }).columns;
+      return b!.x - a!.x - a!.width;
+    };
+    expect([widthAt(0.9), widthAt(1), widthAt(2)].map(Math.round)).toEqual([57, 90, 420]);
+  });
+
+  it('keeps the rows of a frame together', () => {
+    const { boxes } = placeScheme(arranged, { cards: 2, columns: 2, descriptions: true });
+    const frame = boxes.get('ui')!;
+    expect(boxes.get('ui/e0')!.y - frame.y).toBe(80);
+    expect(boxes.get('ui/e1')!.y - boxes.get('ui/e0')!.y).toBe(36);
+    expect(boxes.get('ui/e29')!.y + 36).toBe(frame.y + frame.height);
+  });
+
+  it('puts a long column in several lanes, but a short scheme in one', () => {
+    expect(arranged[1]!.lanes.length).toBeGreaterThan(1);
+    const small = arrangeScheme({ columns: [column('a', many('a', 3)), column('b', many('b', 4))], links: [] });
+    expect(small.map(({ lanes }) => lanes.length)).toEqual([1, 1]);
+  });
+
+  it('leads a line to the right, and a line back to the right side', () => {
+    const box = (x: number, y: number): Box => ({ x, y, width: 240, height: 100 });
+    expect(routeLink(box(0, 0), box(400, 200)).tip).toBe('M400 250l-9 -5v10z');
+    expect(routeLink(box(400, 200), box(0, 0)).tip).toBe('M240 50l9 -5v10z');
+    expect(routeLink(box(0, 0), box(0, 300)).tip).toBe('M240 350l9 -5v10z');
+  });
+});
+
+describe('look of the scheme', () => {
+  const usual: SchemeState = {
+    ...{ selected: null, hovered: null, found: null, column: null, lens: 'diff' },
+    ...{ allLinks: false, plainLinks: true, onlyChanged: false },
+  };
+  const shown = (state: Partial<SchemeState>): string[] =>
+    [...lookAtScheme(model, { ...usual, ...state }).links]
+      .filter(([, look]) => look.isShown)
+      .map(([id]) => id);
+
+  it('hides links to elements until somebody asks for them', () => {
+    const plain = ['p0>f39', 'p3>f0'];
+    expect(shown({})).toEqual([...plain, 'lib/text>api/http']);
+    expect(shown({ selected: 'p0' })).toContain('p0>ui/e1');
+    expect(shown({ hovered: 'ui/e1' })).toEqual(expect.arrayContaining(['p0>ui/e1', 'ui/e1>lib/date']));
+    expect(shown({ selected: 'ui' })).toContain('p0>ui/e1');
+    expect(shown({ allLinks: true })).toHaveLength(5);
+    expect(shown({ plainLinks: false })).toEqual(['lib/text>api/http']);
+  });
+
+  it('lights the selected one with its neighbours and the frames around them', () => {
+    const { items } = lookAtScheme(model, { ...usual, selected: 'p0' });
+    const lit = [...items].filter(([, look]) => look.isLit).map(([id]) => id);
+    expect(lit.sort()).toEqual(['f39', 'p0', 'ui', 'ui/e1']);
+    expect(items.get('p0')!.isSelected).toBe(true);
+    const all = lookAtScheme(model, { ...usual, selected: 'unknown' }).items;
+    expect([...all.values()].every((look) => look.isLit)).toBe(true);
+  });
+
+  it('names links of the selected card with the element and the number of imports', () => {
+    const { boxes } = placeScheme(arranged, normal);
+    const routes = new Map(
+      model.links.map((one) => [one.id, routeLink(boxes.get(one.from)!, boxes.get(one.to)!)]),
+    );
+    const state = { ...usual, selected: 'p0' };
+    const labels = placeLabels(model.links, lookAtScheme(model, state), routes, state);
+    expect(labels.map(({ text }) => text).sort()).toEqual(['1', 'e1 · 1']);
+  });
+});

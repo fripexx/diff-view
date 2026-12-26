@@ -6,6 +6,7 @@ import { PanelGrip } from '@/features/resize-panel';
 import { Icon, Tabs } from '@/shared/ui';
 import { Directories } from './Directories';
 import { DraftPanel } from './DraftPanel';
+import { ElementCard } from './ElementCard';
 import { FileCard } from './FileCard';
 import { LayerCard } from './LayerCard';
 import { ModuleCard } from './ModuleCard';
@@ -62,14 +63,16 @@ function Content({ project }: { project: Project }) {
     );
   }
 
+  const element = project.elements.get(selected ?? '');
   const module = project.modules.get(selected ?? '');
-  if (module && !(isPeeking && !layer && !here)) {
+  if ((module && !(isPeeking && !layer && !here)) || element) {
     const tabs = { summary: isDesign ? 'До чернетки' : 'До підсумку', problems: isDesign ? 'До чернетки' : 'До порушень', files: 'До директорій' };
     const title = here ? `До модуля ${here.name}` : layer ? `До шару ${layer.name}` : tabs[tab];
     return (
       <>
         <Back title={title} onClick={() => explore.select(null)} />
-        <ModuleCard project={project} module={module} />
+        {element && <ElementCard project={project} element={element} />}
+        {module && <ModuleCard project={project} module={module} />}
       </>
     );
   }

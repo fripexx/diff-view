@@ -11,14 +11,21 @@ import { editDraft, useDraft } from '@/features/edit-draft';
 import { useReview } from '@/features/open-review';
 import { createScene, linearTimeline, type SceneHandle, type SceneState } from '@/shared/scene';
 
-function toSceneState(state: ExploreState, level: Level | null): SceneState {
+function toSceneState(
+  state: ExploreState,
+  level: Level | null,
+  project: Project | null,
+): SceneState {
+  // The tree has no blocks for elements of the shared layer: their folder stands for them.
+  const toBlock = (id: string | null): string | null =>
+    project?.elements.get(id ?? '')?.module ?? id;
   const query = state.query.trim().toLowerCase();
   const isFound = (id: string, label: string): boolean =>
     `${id.replace(/^\w+:/, '')} ${label}`.toLowerCase().includes(query);
   return {
     time: state.mode === 'design' ? 1 : state.time,
     flat: state.view === 'floors',
-    selected: query === '' ? state.selected : null,
+    selected: query === '' ? toBlock(state.selected) : null,
     found:
       query === '' || !level
         ? null
@@ -61,6 +68,7 @@ export function useScene(
 
   const scene = useRef<SceneHandle | null>(null);
   const current = useRef<Level | null>(null);
+  const shownProject = useRef<Project | null>(null);
   const previous = useRef<{ module: string | null; layer: string | null; draft: string | null }>({
     ...{ module, layer, draft: null },
   });
@@ -80,7 +88,7 @@ export function useScene(
       handle = createScene({
         stage: stage.current,
         labels: labels.current,
-        state: toSceneState(useExplore.getState(), null),
+        state: toSceneState(useExplore.getState(), null, null),
         events: {
           onPick: pick,
           onEnter: explore.enter,
@@ -102,7 +110,7 @@ export function useScene(
     }
     scene.current = handle;
     const stop = useExplore.subscribe((state, before) => {
-      handle.setState(toSceneState(state, current.current));
+      handle.setState(toSceneState(state, current.current, shownProject.current));
       const hasTurned = state.angle !== before.angle && state.angle !== null;
       if (hasTurned || state.view !== before.view) handle.go(state.angle);
       if (state.entering !== null && state.entering !== before.entering) {
@@ -112,7 +120,7 @@ export function useScene(
     });
     const stopLinking = useDraft.subscribe((state, before) => {
       if (state.linking === before.linking) return;
-      handle.setState(toSceneState(useExplore.getState(), current.current));
+      handle.setState(toSceneState(useExplore.getState(), current.current, shownProject.current));
     });
     return () => {
       stop();
@@ -125,7 +133,8 @@ export function useScene(
   useEffect(() => {
     if (!scene.current || !level) return;
     current.current = level;
-    scene.current.setState(toSceneState(useExplore.getState(), level));
+    shownProject.current = project;
+    scene.current.setState(toSceneState(useExplore.getState(), level, project));
     // A step of a draft changes the tree on the spot; other levels are flown to.
     const isSamePlace =
       draft !== null && previous.current.draft === draft && previous.current.module === module;
@@ -135,7 +144,7 @@ export function useScene(
     });
     previous.current = { ...previous.current, module, draft };
     // Another module means another level, so `module` changes together with it.
-  }, [level, module, draft]);
+  }, [level, module, draft, project]);
 
   useEffect(() => {
     if (!project || !level) return;

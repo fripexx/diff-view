@@ -1,5 +1,5 @@
 import { editDraft, UndoButtons, useDraft } from '@/features/edit-draft';
-import { explore, useExplore, type View } from '@/features/explore';
+import { explore, SCHEME_GAPS, useExplore, type View } from '@/features/explore';
 import { classNames } from '@/shared/lib';
 import type { SceneState, ViewAngle } from '@/shared/scene';
 import { Icon, Popover, Segmented } from '@/shared/ui';
@@ -30,6 +30,7 @@ const ANGLES: { id: ViewAngle; title: string }[] = [
 const VIEWS: { id: View; title: string }[] = [
   { id: 'tree', title: '3D' },
   { id: 'floors', title: 'Поверхи' },
+  { id: 'scheme', title: 'Схема' },
 ];
 
 function LensMenu() {
@@ -72,15 +73,20 @@ function LensMenu() {
   );
 }
 
-function Gap({ id, title, min }: { id: 'spread' | 'rise'; title: string; min: number }) {
-  const value = useExplore((state) => state[id]);
+interface GapProps {
+  id: string;
+  title: string;
+  /** 1 is the normal distance. */
+  value: number;
+  min: number;
+  max?: number;
+  onChange: (value: number) => void;
+  /** The slider is let go. */
+  onSettle?: () => void;
+}
+
+function Gap({ id, title, value, min, max = 2.5, onChange, onSettle }: GapProps) {
   const percent = Math.round(value * 100);
-  const settle = (): void => {
-    const { angle } = useExplore.getState();
-    // The camera adapts only when the slider is let go.
-    useExplore.setState({ angle: null });
-    useExplore.setState({ angle: angle ?? 'normal' });
-  };
   return (
     <>
       <label htmlFor={id}>
@@ -90,20 +96,117 @@ function Gap({ id, title, min }: { id: 'spread' | 'rise'; title: string; min: nu
       <input
         id={id}
         type="range"
-        min={min}
-        max={250}
+        min={Math.round(min * 100)}
+        max={Math.round(max * 100)}
         step={5}
         value={percent}
-        onChange={(event) => explore.setGaps({ [id]: Number(event.target.value) / 100 })}
-        onPointerUp={settle}
-        onKeyUp={settle}
+        onChange={(event) => onChange(Number(event.target.value) / 100)}
+        onPointerUp={onSettle}
+        onKeyUp={onSettle}
       />
     </>
   );
 }
 
-function ViewMenu() {
+function Switch({ title, isOn, onChange }: { title: string; isOn: boolean; onChange: (isOn: boolean) => void }) {
+  return (
+    <button className="sw" role="switch" aria-checked={isOn} onClick={() => onChange(!isOn)}>
+      {title}
+      <i />
+    </button>
+  );
+}
+
+const setAllLinks = (allLinks: boolean): void => useExplore.setState({ allLinks });
+
+function TreeSettings() {
   const { angle, view, allLinks, spread, rise } = useExplore();
+  const settle = (): void => {
+    // The camera adapts only when the slider is let go.
+    useExplore.setState({ angle: null });
+    useExplore.setState({ angle: angle ?? 'normal' });
+  };
+  return (
+    <>
+      <h3>Ракурс 3D</h3>
+      <div className="pad">
+        <Segmented
+          label="Ракурс"
+          options={ANGLES}
+          selected={view === 'floors' ? null : angle}
+          onSelect={explore.setAngle}
+        />
+      </div>
+      <hr />
+      <Switch title="Усі звʼязки" isOn={allLinks} onChange={setAllLinks} />
+      <hr />
+      <Gap
+        id="spread"
+        title="Відстань від центру"
+        value={spread}
+        min={0.7}
+        onChange={(value) => explore.setGaps({ spread: value })}
+        onSettle={settle}
+      />
+      <Gap
+        id="rise"
+        title="Відстань між шарами"
+        value={rise}
+        min={0.9}
+        onChange={(value) => explore.setGaps({ rise: value })}
+        onSettle={settle}
+      />
+      <button className="btn" disabled={spread === 1 && rise === 1} onClick={explore.resetGaps}>
+        Скинути відстані
+      </button>
+    </>
+  );
+}
+
+function SchemeSettings() {
+  const { scheme, allLinks } = useExplore();
+  const { cards, columns, descriptions, plainLinks } = scheme;
+  return (
+    <>
+      <Switch
+        title="Описи з README"
+        isOn={descriptions}
+        onChange={(isOn) => explore.setScheme({ descriptions: isOn })}
+      />
+      <Switch
+        title="Звичайні звʼязки"
+        isOn={plainLinks}
+        onChange={(isOn) => explore.setScheme({ plainLinks: isOn })}
+      />
+      <Switch title="Усі звʼязки" isOn={allLinks} onChange={setAllLinks} />
+      <hr />
+      <Gap
+        id="cards"
+        title="Відстань між картками"
+        value={cards}
+        {...SCHEME_GAPS.cards}
+        onChange={(value) => explore.setScheme({ cards: value })}
+      />
+      <Gap
+        id="columns"
+        title="Відстань між шарами"
+        value={columns}
+        {...SCHEME_GAPS.columns}
+        onChange={(value) => explore.setScheme({ columns: value })}
+      />
+      <button
+        className="btn"
+        disabled={cards === 1 && columns === 1}
+        onClick={explore.resetSchemeGaps}
+      >
+        Скинути відстані
+      </button>
+    </>
+  );
+}
+
+function ViewMenu() {
+  const isScheme = useExplore((state) => state.view === 'scheme');
   return (
     <Popover
       label="Налаштування вигляду"
@@ -114,39 +217,7 @@ function ViewMenu() {
         </button>
       )}
     >
-      {() => (
-        <>
-          <h3>Ракурс 3D</h3>
-          <div className="pad">
-            <Segmented
-              label="Ракурс"
-              options={ANGLES}
-              selected={view === 'floors' ? null : angle}
-              onSelect={explore.setAngle}
-            />
-          </div>
-          <hr />
-          <button
-            className="sw"
-            role="switch"
-            aria-checked={allLinks}
-            onClick={() => useExplore.setState({ allLinks: !allLinks })}
-          >
-            Усі звʼязки
-            <i />
-          </button>
-          <hr />
-          <Gap id="spread" title="Відстань від центру" min={70} />
-          <Gap id="rise" title="Відстань між шарами" min={90} />
-          <button
-            className="btn"
-            disabled={spread === 1 && rise === 1}
-            onClick={explore.resetGaps}
-          >
-            Скинути відстані
-          </button>
-        </>
-      )}
+      {() => (isScheme ? <SchemeSettings /> : <TreeSettings />)}
     </Popover>
   );
 }
