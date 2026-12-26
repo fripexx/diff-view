@@ -238,6 +238,16 @@ export function openRepository(folder: string, cacheFolder = defaultCacheFolder(
       }));
   };
 
+  /** What git shows for the given paths, without its header. For files outside of the graph. */
+  const patch = (base: string, head: string, paths: readonly string[]): string => {
+    const output = git(
+      ...['--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '--no-color'],
+      ...['--relative', '--find-renames=50%', '-U5', '--end-of-options', base, head, '--', ...paths],
+    ).toString('utf8');
+    const start = output.indexOf('\n@@');
+    return start === -1 ? '' : output.slice(start + 1).replaceAll('\r\n', '\n');
+  };
+
   return {
     resolveCommit,
     mergeBase,
@@ -249,6 +259,7 @@ export function openRepository(folder: string, cacheFolder = defaultCacheFolder(
     currentBranch,
     mergedInto,
     diffFile,
+    patch,
   };
 }
 

@@ -166,6 +166,14 @@ export function openReview(path: string, options: ReviewOptions = {}) {
       ? []
       : repository.diffFile({ sha: mergeBase, path: from }, { sha: headCommit, path: to });
 
+  /** Changes of a file that is outside of the graph, null when the branch does not change it. */
+  const patchOf = (file: string): string | null => {
+    const change = files.find((item) => item.path === file);
+    if (!change || inGraph(change)) return null;
+    const paths = change.from === undefined ? [file] : [change.from, file];
+    return repository.patch(mergeBase, headCommit, paths);
+  };
+
   /** The state after every commit. Slow the first time: each commit is unpacked and scanned. */
   const steps = async (): Promise<ReviewStep[]> => {
     const result: ReviewStep[] = [];
@@ -192,7 +200,7 @@ export function openReview(path: string, options: ReviewOptions = {}) {
     return result;
   };
 
-  return { review: result, config, base: before, commits, steps, readFile, importsOf, diffLines };
+  return { review: result, config, base: before, commits, steps, readFile, importsOf, diffLines, patchOf };
 }
 export type OpenedReview = ReturnType<typeof openReview>;
 

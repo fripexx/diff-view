@@ -1,4 +1,4 @@
-import type { ArchitectureConfig, WorkingState } from '@archview/analyzer';
+import type { ArchitectureConfig, OpenedReview, Review, WorkingState } from '@archview/analyzer';
 import {
   explainViolation,
   indexModules,
@@ -143,10 +143,12 @@ export interface Changes {
   head: Graph;
   diff: GraphDiff;
   violations: ViolationsDiff;
+  /** Changed files that are not in the graph: dependencies, routes, tests, texts. */
+  otherFiles?: Review['otherFiles'];
 }
 
 /** What has changed between two versions, first by modules and then by files. */
-export function tellChanges({ config, base, head, diff, violations }: Changes) {
+export function tellChanges({ config, base, head, diff, violations, otherFiles }: Changes) {
   const { layers } = config.preset;
   const [before, after] = [indexModules(base, layers), indexModules(head, layers)];
   const moved = new Map(diff.moves.map((move) => [move.to, move.from]));
@@ -180,12 +182,50 @@ export function tellChanges({ config, base, head, diff, violations }: Changes) {
           const from = status === 'moved' && old ? ` from ${old.path}` : '';
           return `${status} ${path}${from} (${old?.loc ?? 0} -> ${now?.loc ?? 0})`;
         }),
+      other_files: otherFiles?.map(({ path, status }) => `${status} ${path}`),
     }),
     ...tellViolations(violations, config),
-    ...dropEmpty({
-      fixed_violations: violations.resolved.map((violation) => tellViolation(violation, config)),
-    }),
+    fixed_violations: violations.resolved.map((violation) => tellViolation(violation, config)),
   };
+}
+
+/** Lines around a change that make it readable. */
+const CONTEXT = 5;
+/** Claude Code cuts longer answers. */
+const MAX_CODE = 60_000;
+const MARKS = { added: '+', removed: '-', same: ' ' };
+
+/** Code of one file in a branch that may not be checked out. Null when it has not changed. */
+export function tellFileChanges(opened: OpenedReview, file: string): string | null {
+  const text = codeOf(opened, file);
+  if (text === null || text.length <= MAX_CODE) return text;
+  return `${text.slice(0, MAX_CODE)}\n... cut, ${text.length - MAX_CODE} more characters`;
+}
+
+function codeOf(opened: OpenedReview, file: string): string | null {
+  const change = opened.review.diff.nodes.find((node) => node.id === `file:${file}`);
+  if (!change) {
+    const patch = opened.patchOf(file);
+    const status = opened.review.otherFiles.find((item) => item.path === file)?.status;
+    return patch === null ? null : `${status} ${file}\n\n${patch || 'same text'}`;
+  }
+  const { status, before, after } = change;
+  const whole = (side: 'base' | 'head', path: string): string => opened.readFile(side, path) ?? '';
+  if (!before && after) return `${status} ${after.path}\n\n${whole('head', after.path)}`;
+  if (before && !after) return `${status} ${before.path}\n\n${whole('base', before.path)}`;
+  if (!before || !after) return null;
+
+  const from = before.path === after.path ? '' : ` from ${before.path}`;
+  const lines = change.contentChanged ? opened.diffLines(before.path, after.path) : [];
+  const shown = new Set<number>();
+  lines.forEach(({ type }, at) => {
+    if (type === 'same') return;
+    for (let near = at - CONTEXT; near <= at + CONTEXT; near += 1) shown.add(near);
+  });
+  const text = lines.flatMap(({ type, text: line }, at) =>
+    shown.has(at) ? [`${shown.has(at - 1) || at === 0 ? '' : '...\n'}${MARKS[type]}${line}`] : [],
+  );
+  return [`${status} ${after.path}${from}`, '', ...(text.length ? text : ['same text'])].join('\n');
 }
 
 export const tellDraft = (view: DesignView) => ({

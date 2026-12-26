@@ -118,8 +118,8 @@ describe('tools', () => {
   it('are few and say which of them change something', async () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([
-      ...['get_architecture', 'get_module', 'get_changes', 'get_draft', 'change_draft'],
-      ...['get_plan', 'check'],
+      ...['get_architecture', 'get_module', 'get_changes', 'get_file_changes'],
+      ...['get_draft', 'change_draft', 'get_plan', 'check'],
     ]);
     const changing = tools.filter((tool) => tool.annotations?.readOnlyHint !== true);
     expect(changing.map((tool) => tool.name)).toEqual(['change_draft']);
@@ -147,6 +147,30 @@ describe('tools', () => {
     expect(changes.size).toEqual(review.diff.size);
     expect(changes.modules['features/reserve-book']).toMatch(/^added/);
     expect(changes.modules['features/rate-book']).toMatch(/^moved from /);
+  });
+
+  it('read the code of a branch that is not checked out', async () => {
+    const read = (file: string) => call('get_file_changes', { file, head: HEAD });
+    const changes = await ask('get_changes', { head: HEAD });
+    const pathOf = (status: string): string =>
+      changes.files.find((line: string) => line.startsWith(`${status} `)).split(' ')[1];
+    const added = pathOf('added');
+    expect((await read(added)).text).toBe(`added ${added}\n\n${git('show', `${HEAD}:${added}`)}`);
+    expect((await read(pathOf('changed'))).text).toMatch(/\n[+-]/);
+    expect((await read(pathOf('moved'))).text).toContain(' from src/widgets/rate-book/');
+    expect(await read('src/none.ts')).toMatchObject({ isError: true });
+  });
+
+  it('tell about changed files that are not in the graph', async () => {
+    git('checkout', '-q', '-b', 'chore/deps');
+    write('package.json', '{ "dependencies": { "left-pad": "1.0.0" } }\n');
+    write('src/shared/lib/pad.test.ts', 'it.todo("pads");\n');
+    git('add', '-A');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'deps');
+    const changes = await ask('get_changes', { head: 'chore/deps' });
+    expect(changes.other_files.join()).toMatch(/package\.json,added src\/shared\/lib\/pad\.test\.ts/);
+    const { text } = await call('get_file_changes', { file: 'package.json', head: 'chore/deps' });
+    expect(text).toContain('+{ "dependencies": { "left-pad": "1.0.0" } }');
   });
 
   it('refuse a name of a branch that looks like an option', async () => {

@@ -31,6 +31,7 @@ claude --mcp-config <mcp.json> --settings <settings.json>
 | `get_architecture` | шари, модулі, хто кого використовує, правила                                 |
 | `get_module`       | файли модуля, його імпорти в обидва боки, порушення                          |
 | `get_changes`      | що змінила гілка; без `head` враховує й незакомічене                           |
+| `get_file_changes` | код одного файла з названої гілки, навіть якщо на диску інша                    |
 | `get_draft`        | чернетка з екрана і порушення в ній                                          |
 | `change_draft`     | змінює чернетку; на відкритому екрані зміни видно одразу                     |
 | `get_plan`         | збережений план, типово останній                                             |
@@ -42,7 +43,7 @@ claude --mcp-config <mcp.json> --settings <settings.json>
 
 - **Спроєктувати.** Відкрий `archview open ../movie-app --mode design` і попроси: «Додай у чернетку список бажаного». Блоки зʼявляться на екрані.
 - **Збудувати.** Зафіксуй стан і попроси: «Реалізуй план №1, потім виклич check».
-- **Пояснити пул-реквест.** Команда `/archview:explain` або `/archview:explain feat/x`.
+- **Пояснити пул-реквест.** Команда `/archview:explain` або `/archview:explain feat/x`. У неінтерактивному режимі її назва інша: `claude -p "/mcp__archview__explain feat/x"`.
 
 ## Хук
 

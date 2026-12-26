@@ -10,6 +10,7 @@ import {
   tellCheck,
   tellComparison,
   tellDraft,
+  tellFileChanges,
   tellModule,
 } from './answers.js';
 
@@ -20,10 +21,10 @@ A draft is a design that the person sees live on the screen. Change it only when
 const EXPLAIN = `Поясни людині, що змінює ця гілка, простими словами українською.
 
 1. Виклич get_changes{{ARGUMENTS}}. Факти бери лише звідти й з коду, який прочитаєш сам.
-2. Прочитай код нових і найбільше змінених модулів, щоб зрозуміти мету, а не лише перелік файлів.
+2. Прочитай код нових і найбільше змінених модулів, щоб зрозуміти мету, а не лише перелік файлів. Якщо задано head, читай його через get_file_changes: на диску може бути інша гілка.
 3. Напиши коротко:
    - **Навіщо**: одне-два речення, що зміниться для користувача застосунку або команди.
-   - **Що змінилося**: головне за модулями, від найважливішого. Перенесене окремо від нового.
+   - **Що змінилося**: головне за модулями, від найважливішого. Перенесене окремо від нового. Скажи й про важливе з other_files: залежності, маршрути, налаштування.
    - **Архітектура**: нові звʼязки, нові й виправлені порушення правил. Якщо нових порушень немає, так і скажи.
    - **На що дивитися**: де найімовірніша помилка і що варто перевірити руками.
 Чого не видно з коду, того не вигадуй: познач як припущення або спитай.`;
@@ -103,7 +104,7 @@ export function createMcpServer(options: ProjectOptions): McpServer {
     {
       title: 'Changes of a branch',
       description:
-        'What a branch changes in the architecture: modules, links, files, new and fixed violations. Without head it includes uncommitted work. Use it to review or explain a branch or a pull request.',
+        'What a branch changes in the architecture: modules, links, files, new and fixed violations. With head it also lists files outside of the modules, such as package.json and tests. Without head it includes uncommitted work. Use it to review or explain a branch or a pull request.',
       inputSchema: z.object({
         base,
         head: z
@@ -124,8 +125,30 @@ export function createMcpServer(options: ProjectOptions): McpServer {
         ...tellChanges({
           ...{ config: opened.config, base: opened.base, head: review.diff.head },
           ...{ diff: review.diff, violations: review.violations },
+          otherFiles: review.otherFiles,
         }),
       };
+    }),
+  );
+
+  server.registerTool(
+    'get_file_changes',
+    {
+      title: 'Changes of a file',
+      description:
+        'Code of one file that a branch changes: the whole text of a new or removed file, otherwise the changed lines. Use it instead of reading the disk when get_changes was given a head, because the disk may hold another branch.',
+      inputSchema: z.object({
+        file: z.string().describe('Path as get_changes gives it, for example "src/app/index.ts"'),
+        head: z.string().regex(/^[^-]/).describe('The same head as in get_changes'),
+        base,
+      }),
+      annotations: reads,
+    },
+    guarded(({ file, head, base: from = options.base }) => {
+      const opened = project.reviews.opened(project.reviews.review(from, head).id)!;
+      const found = tellFileChanges(opened, file);
+      if (found === null) throw new Error(`${head} does not change ${file}`);
+      return found;
     }),
   );
 
