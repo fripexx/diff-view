@@ -5,6 +5,16 @@ export {
   type ArchitectureConfig,
 } from './config.js';
 export { fsdPreset, presets, type ArchitecturePreset } from './preset.js';
-export { review, reviewSchema, type Review, type ReviewOptions } from './review.js';
-export { scan, type ScanOptions } from './scan.js';
+export { defaultCacheFolder, openRepository, type Branch, type Commit, type DiffLine } from './git.js';
+export {
+  openReview,
+  review,
+  reviewSchema,
+  type OpenedReview,
+  type Review,
+  type ReviewOptions,
+  type ReviewStep,
+  type Side,
+} from './review.js';
+export { importSites, scan, type ImportSite, type ScanOptions } from './scan.js';
 export { DEFAULT_EXCLUDES, IGNORE_FILE } from './walk.js';

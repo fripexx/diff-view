@@ -76,6 +76,24 @@ function projectName(root: string, fallback: string): string {
   return fallback || 'project';
 }
 
+export interface ImportSite {
+  /** Path of the imported file. */
+  to: string;
+  specifier: string;
+  line: number;
+  endLine: number;
+}
+
+/** Where a file imports other files of the project. */
+export function importSites(root: string, file: string, source: string): ImportSite[] {
+  const resolveImport = createResolver({ root, isDeclared: () => false, onWarning: () => {} });
+  return parseImports(file, source).imports.flatMap(({ specifier, line, endLine }) => {
+    const target = specifier === null ? null : resolveImport(file, specifier);
+    if (specifier === null || target?.type !== 'file') return [];
+    return [{ to: target.path, specifier, line, endLine }];
+  });
+}
+
 /** Scans a folder. Only reads: nothing is ever written or run there. */
 export function scan(
   path: string,

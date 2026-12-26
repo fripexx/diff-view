@@ -6,6 +6,8 @@ export interface ImportReference {
   /** The argument as written in the source. */
   text: string;
   line: number;
+  /** A statement may span several lines. */
+  endLine: number;
   typeOnly: boolean;
   dynamic: boolean;
 }
@@ -44,6 +46,7 @@ export function parseImports(path: string, source: string): ParsedFile {
       specifier: literalValue(argument),
       text: argument ? source.slice(argument.start, argument.end) : '',
       line: source.slice(0, at.start).split('\n').length,
+      endLine: source.slice(0, at.end).split('\n').length,
       typeOnly,
       dynamic,
     });

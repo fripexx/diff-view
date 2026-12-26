@@ -18,6 +18,24 @@ export interface FileStatus {
   similarity?: number;
 }
 
+export interface Commit {
+  sha: string;
+  subject: string;
+}
+
+export interface Branch {
+  name: string;
+  commit: string;
+  /** ISO 8601. */
+  date: string;
+  subject: string;
+}
+
+export interface DiffLine {
+  type: 'same' | 'added' | 'removed';
+  text: string;
+}
+
 export interface UnpackedFile {
   path: string;
   content: Buffer;
@@ -85,6 +103,7 @@ export function openRepository(folder: string, cacheFolder = defaultCacheFolder(
     }
   };
   const line = (...args: string[]): string => git(...args).toString('utf8').trim();
+  const lines = (...args: string[]): string[] => line(...args).split('\n').filter(Boolean);
 
   /** Folder inside the repository, '' for its root. */
   const prefix = line('rev-parse', '--show-prefix').replace(/\/$/, '');
@@ -162,7 +181,74 @@ export function openRepository(folder: string, cacheFolder = defaultCacheFolder(
     return null;
   };
 
-  return { resolveCommit, mergeBase, unpack, changedFiles, beforeMerge };
+  /** Commits of head itself after `base`, oldest first; the last one is always head. */
+  const commits = (base: string, head: string): Commit[] => {
+    const list = lines(
+      ...['log', '--first-parent', `--ancestry-path=${base}`, '--reverse', '--format=%H%x00%s'],
+      ...[`${base}..${head}`, '--'],
+    ).map((entry) => {
+      const [sha = '', subject = ''] = entry.split('\0');
+      return { sha, subject };
+    });
+    if (list.at(-1)?.sha === head || base === head) return list;
+    return [...list, { sha: head, subject: line('log', '-1', '--format=%s', head, '--') }];
+  };
+
+  /** Local and remote branches, the most recent first. */
+  const branches = (): Branch[] =>
+    lines(
+      ...['for-each-ref', '--sort=-committerdate'],
+      '--format=%(refname)%00%(refname:short)%00%(objectname)%00%(committerdate:iso-strict)%00%(subject)',
+      ...['refs/heads', 'refs/remotes'],
+    ).flatMap((entry) => {
+      const [ref = '', name = '', commit = '', date = '', subject = ''] = entry.split('\0');
+      return ref.endsWith('/HEAD') ? [] : [{ name, commit, date, subject }];
+    });
+
+  /** `HEAD` when a commit is checked out instead of a branch. */
+  const currentBranch = (): string => line('rev-parse', '--abbrev-ref', 'HEAD');
+
+  const mergedInto = (commit: string): Set<string> =>
+    new Set(
+      lines(
+        ...['for-each-ref', `--merged=${commit}`, '--format=%(refname:short)'],
+        ...['refs/heads', 'refs/remotes'],
+      ),
+    );
+
+  /** Every line of a file with what happened to it. */
+  const diffFile = (from: { sha: string; path: string }, to: typeof from): DiffLine[] => {
+    const blob = ({ sha, path }: typeof from): string =>
+      `${sha}:${prefix === '' ? '' : `${prefix}/`}${path}`;
+    const output = git(
+      ...['diff', '--no-ext-diff', '--no-textconv', '--no-color', '-U10000000'],
+      ...['--end-of-options', blob(from), blob(to)],
+    ).toString('utf8');
+    const start = output.indexOf('\n@@');
+    if (start === -1) return [];
+    return output
+      .slice(output.indexOf('\n', start + 1) + 1)
+      .replace(/\n$/, '')
+      .split('\n')
+      .filter((text) => !text.startsWith('\\'))
+      .map((text) => ({
+        type: text[0] === '+' ? 'added' : text[0] === '-' ? 'removed' : 'same',
+        text: text.slice(1).replace(/\r$/, ''),
+      }));
+  };
+
+  return {
+    resolveCommit,
+    mergeBase,
+    unpack,
+    changedFiles,
+    beforeMerge,
+    commits,
+    branches,
+    currentBranch,
+    mergedInto,
+    diffFile,
+  };
 }
 
 export const toRenames = (files: readonly FileStatus[]): Rename[] =>

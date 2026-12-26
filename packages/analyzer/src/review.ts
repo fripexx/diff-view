@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import {
   checkGraph,
@@ -9,11 +10,13 @@ import {
   graphDiffSchema,
   nodeId,
   violationsDiffSchema,
+  type EdgeChange,
+  type NodeChange,
 } from '@archview/core';
 import { z } from 'zod';
 import { CONFIG_FILE, loadConfig } from './config.js';
-import { openRepository, toRenames, type FileStatus } from './git.js';
-import { scan } from './scan.js';
+import { openRepository, toRenames, type DiffLine, type FileStatus } from './git.js';
+import { importSites, scan, type ImportSite } from './scan.js';
 import { isSourceFile, isTestFile, walk } from './walk.js';
 
 export const REVIEW_VERSION = 1;
@@ -57,8 +60,30 @@ export interface ReviewOptions {
   cacheFolder?: string;
 }
 
-/** Compares two versions of a repository. The repository itself is only read. */
-export function review(path: string, options: ReviewOptions = {}): Review {
+export type Side = 'base' | 'head';
+
+/** One commit of the branch: how the project looked then, compared with the merge base. */
+export interface ReviewStep {
+  commit: string;
+  subject: string;
+  /** Changed nodes by id. Ids that head does not know are left as they are. */
+  nodes: Record<string, { status: NodeChange['status']; loc: number }>;
+  /** Changed links between modules and between files: `from\nto`. */
+  links: Record<string, EdgeChange['status']>;
+}
+
+/** More commits than this are thinned out: each one has to be unpacked and scanned. */
+export const MAX_STEPS = 24;
+
+const thinOut = <T>(items: T[], limit: number): T[] =>
+  items.length <= limit
+    ? items
+    : Array.from({ length: limit }, (_, index) =>
+        items[Math.round((index * (items.length - 1)) / (limit - 1))]!,
+      );
+
+/** Compares two versions of a repository and keeps what is needed for a closer look. */
+export function openReview(path: string, options: ReviewOptions = {}) {
   const { base = 'main', head = 'HEAD' } = options;
   const root = resolve(path);
   const repository = openRepository(root, options.cacheFolder);
@@ -69,7 +94,8 @@ export function review(path: string, options: ReviewOptions = {}): Review {
   const newRoot = repository.unpack(headCommit);
 
   // One config and one set of exclusions for both sides: changing them is not a change of code.
-  const { preset, rules, exceptions } = loadConfig(options.config ?? join(newRoot, CONFIG_FILE));
+  const config = loadConfig(options.config ?? join(newRoot, CONFIG_FILE));
+  const { preset, rules, exceptions } = config;
   const fallbackName = basename(root);
   const before = scan(oldRoot, { preset, fallbackName, exclusionsFrom: newRoot });
   const after = scan(newRoot, { preset, fallbackName });
@@ -84,7 +110,7 @@ export function review(path: string, options: ReviewOptions = {}): Review {
   const inGraph = ({ path: to, from = to }: FileStatus): boolean =>
     known.has(nodeId('file', from)) || known.has(nodeId('file', to));
 
-  return reviewSchema.parse({
+  const result = reviewSchema.parse({
     version: REVIEW_VERSION,
     source: {
       base: { ref: base, commit: baseCommit },
@@ -114,4 +140,62 @@ export function review(path: string, options: ReviewOptions = {}): Review {
         kind: !isSourceFile(file) ? 'not-source' : isTestFile(file) ? 'test' : 'excluded',
       })),
   } satisfies Review);
+
+  const commits = repository.commits(mergeBase, headCommit);
+  const versions = {
+    base: { sha: mergeBase, folder: oldRoot, graph: before },
+    head: { sha: headCommit, folder: newRoot, graph: after },
+  };
+
+  /** Text of a file of the graph with plain line ends, null for any other path. */
+  const readFile = (side: Side, file: string): string | null => {
+    const { folder, graph } = versions[side];
+    const isKnown = graph.nodes.some((node) => node.kind === 'file' && node.path === file);
+    // Git on Windows may unpack files with CRLF, while the difference comes with LF.
+    return isKnown ? readFileSync(join(folder, file), 'utf8').replaceAll('\r\n', '\n') : null;
+  };
+
+  const importsOf = (side: Side, file: string): ImportSite[] => {
+    const source = readFile(side, file);
+    return source === null ? [] : importSites(versions[side].folder, file, source);
+  };
+
+  /** Both paths have to be in the graph: `from` in base, `to` in head. */
+  const diffLines = (from: string, to: string): DiffLine[] =>
+    readFile('base', from) === null || readFile('head', to) === null
+      ? []
+      : repository.diffFile({ sha: mergeBase, path: from }, { sha: headCommit, path: to });
+
+  /** The state after every commit. Slow the first time: each commit is unpacked and scanned. */
+  const steps = async (): Promise<ReviewStep[]> => {
+    const result: ReviewStep[] = [];
+    for (const { sha, subject } of thinOut(commits, MAX_STEPS)) {
+      // Everything below blocks, so let other requests in between.
+      await new Promise((done) => setImmediate(done));
+      const graph =
+        sha === headCommit
+          ? after
+          : scan(repository.unpack(sha), { preset, fallbackName, exclusionsFrom: newRoot });
+      const renames = toRenames(repository.changedFiles(mergeBase, sha));
+      const diff = diffGraphs(before, graph, detectMoves(before, graph, renames));
+      result.push({
+        commit: sha,
+        subject,
+        nodes: Object.fromEntries(
+          diff.nodes.map(({ id, status, after: now }) => [id, { status, loc: now?.loc ?? 0 }]),
+        ),
+        links: Object.fromEntries(
+          [...diff.edges.modules, ...diff.edges.files].map(({ from, to, status }) => [`${from}\n${to}`, status]),
+        ),
+      });
+    }
+    return result;
+  };
+
+  return { review: result, config, base: before, commits, steps, readFile, importsOf, diffLines };
 }
+export type OpenedReview = ReturnType<typeof openReview>;
+
+/** Compares two versions of a repository. The repository itself is only read. */
+export const review = (path: string, options: ReviewOptions = {}): Review =>
+  openReview(path, options).review;
