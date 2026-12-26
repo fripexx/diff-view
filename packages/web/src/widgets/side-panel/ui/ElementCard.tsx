@@ -10,6 +10,7 @@ import { explore, useExplore } from '@/features/explore';
 import { inImports, signed } from '@/shared/lib';
 import { Row } from '@/shared/ui';
 import { openFile, openModule } from '../model/navigate';
+import { DeadNote } from './DeadEnds';
 import { Description } from './Description';
 import { ProblemList } from './Problems';
 
@@ -83,6 +84,7 @@ export function ElementCard({ project, element }: { project: Project; element: P
       {!(isDesign && status === null) && (
         <p className={status === null ? 'soft' : `t-${status}`}>{describe(element)}</p>
       )}
+      <DeadNote project={project} id={id} />
       <Description of={element} />
       {!isHere && canEnter(project, id) && (
         <button className="go" onClick={() => explore.goTo({ kind: 'module', id })}>

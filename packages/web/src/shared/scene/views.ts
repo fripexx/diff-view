@@ -78,11 +78,17 @@ export interface BlockView {
   twig: Mesh<BufferGeometry, MeshStandardMaterial> | null;
   pad: Mesh<CylinderGeometry, MeshStandardMaterial> | null;
   label: HTMLSpanElement;
+  /** The word after the name. */
+  word: HTMLElement;
+  /** Only for blocks that nobody uses. */
+  cut: Mesh<BufferGeometry, MeshBasicMaterial> | null;
   out: LinkView[];
   in: LinkView[];
   /** Current state, set by the scene. */
   now: Vector3;
   top: number;
+  /** How much higher the name stands. */
+  lift: number;
   lit: boolean;
   /** How far the change of this block has gone, from 0 to 1. */
   progress: number;
@@ -105,7 +111,24 @@ export interface LinkView {
 
 export const dotGeometry = new SphereGeometry(0.13, 10, 8);
 export const tipGeometry = new ConeGeometry(0.24, 0.62, 14);
-export const sharedGeometries: ReadonlySet<unknown> = new Set([dotGeometry, tipGeometry]);
+const dashGeometry = new CylinderGeometry(0.06, 0.06, 0.24, 8);
+const barGeometry = new BoxGeometry(1, 0.1, 0.1);
+export const sharedGeometries: ReadonlySet<unknown> = new Set([
+  ...[dotGeometry, tipGeometry, dashGeometry, barGeometry],
+]);
+/** How much higher a name stands to leave room for the cut. */
+export const CUT_HEIGHT = 1.45;
+
+/** A dashed line up from a block with a bar at its end: nobody uses this code. */
+function createCut(): Mesh<BufferGeometry, MeshBasicMaterial> {
+  const cut = new Mesh<BufferGeometry, MeshBasicMaterial>(barGeometry, new MeshBasicMaterial());
+  for (const y of [0.22, 0.62, 1.02]) {
+    const dash = new Mesh(dashGeometry, cut.material);
+    dash.position.y = y - 1.3;
+    cut.add(dash);
+  }
+  return cut;
+}
 
 export function createBlockView(
   block: SceneBlock,
@@ -149,9 +172,15 @@ export function createBlockView(
     return { slab, height, mesh, outline };
   });
 
+  const word = document.createElement('b');
+  word.hidden = true;
+  label.append(word);
+  const cut = block.dead?.isCut === true ? createCut() : null;
+  if (cut) group.add(cut);
+
   return {
-    ...{ block, place, group, slabs, twig, pad, label },
-    ...{ out: [], in: [], now: place.position, top: 0, lit: true, progress: 1 },
+    ...{ block, place, group, slabs, twig, pad, label, word, cut },
+    ...{ out: [], in: [], now: place.position, top: 0, lift: 0, lit: true, progress: 1 },
   };
 }
 

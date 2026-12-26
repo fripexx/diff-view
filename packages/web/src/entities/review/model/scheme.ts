@@ -1,6 +1,7 @@
 import { inLines, pluralWord, signed } from '@/shared/lib';
 import type { SchemeColumn, SchemeItem, SchemeLink, SchemeModel, SchemeText } from '@/shared/scheme';
 import { inFiles, inModules, MAX_FOLDER_FLOORS, type Level } from './levels';
+import { describeDead, describeDeadLinks } from './deadEnds';
 import type { IconName } from '@/shared/ui';
 import {
   linkId,
@@ -74,6 +75,7 @@ function toLink(link: ProjectLink | ElementLink, project: Project, quiet: boolea
     bad: link.problems.length > 0,
     cycle: link.problems.length > 0 && link.problems.every((problem) => problem.isCycle),
     move: false,
+    dead: describeDeadLinks(project.dead, [link]),
   };
 }
 
@@ -88,6 +90,11 @@ function describeItem(
     figure: module.after > 0 ? inLines(module.after) : '',
     change: `${signed(module.after - module.before)} рядків`,
     ...{ status: module.status, ghost: false, rows: null },
+    dead: describeDead(
+      project.dead.of(module.id),
+      elements.filter(({ status }) => status !== 'removed').length,
+      elements.length === 0,
+    ),
   };
 }
 
@@ -115,6 +122,7 @@ export function applicationScheme(project: Project, { canAdd = false } = {}): Sc
                 ...{ id, label: name, title: short, status, ghost: false as const },
                 icon: kind === 'folder' ? ('file-directory-fill' as const) : ('file' as const),
                 figure: users > 0 ? inModules(users) : status === 'removed' ? '' : 'ніхто',
+                dead: describeDead(project.dead.of(id), 1, true),
               };
             })
           : null,
@@ -146,15 +154,18 @@ export function applicationScheme(project: Project, { canAdd = false } = {}): Sc
     old.items.push({
       ...item,
       ...{ id: ghost, title: movedFrom.short, label: movedFrom.short.split('/').at(-1) ?? '' },
-      ...{ change: `тепер у ${now?.label}`, ghost: true, rows: null },
+      ...{ change: `тепер у ${now?.label}`, ghost: true, rows: null, dead: null },
     });
     links.push({
       ...{ id: linkId(ghost, id), from: ghost, to: id, imports: 1, name: '', status: null },
-      ...{ bad: false, cycle: false, move: true, quiet: false },
+      ...{ bad: false, cycle: false, move: true, quiet: false, dead: null },
     });
   }
   return {
-    scheme: { columns: columns.filter((one) => one.items.length > 0 || one.canAdd), links },
+    scheme: {
+      ...{ columns: columns.filter((one) => one.items.length > 0 || one.canAdd), links },
+      isWhole: true,
+    },
     sources: new Map(),
     ghosts,
   };
@@ -205,12 +216,14 @@ export function insideScheme(project: Project, place: string): SchemeLevel {
     const id = linkId(from, to);
     const known = links.get(id);
     const next = toLink({ ...link, id, from, to }, project, false);
+    const dead = describeDeadLinks(project.dead, [link]);
     links.set(id, {
       ...{ ...next, name: '' },
       imports: next.imports + (known?.imports ?? 0),
       status: known && known.status !== next.status ? null : next.status,
       bad: next.bad || known?.bad === true,
       cycle: known?.bad ? known.cycle && (next.cycle || !next.bad) : next.cycle,
+      dead: dead ?? known?.dead ?? null,
     });
     sources.set(id, [...(sources.get(id) ?? []), link.id]);
   };
@@ -251,7 +264,8 @@ export function insideScheme(project: Project, place: string): SchemeLevel {
     const look = { color: colorOf(layer, index), icon: icon ?? ('package' as const) };
     if (!element) {
       const all = [...elements.values()].filter((one) => one.module === id);
-      return { ...describeItem(project, module, { ...look, elements: all }), label: module.short };
+      const item = describeItem(project, module, { ...look, elements: all });
+      return { ...item, label: module.short, dead: item.dead && { ...item.dead, isCut: false } };
     }
     const { description } = element;
     const users = usersOf(project, id).length;
@@ -267,6 +281,7 @@ export function insideScheme(project: Project, place: string): SchemeLevel {
       figure: element.after > 0 ? inLines(element.after) : '',
       change: `${signed(element.after - element.before)} рядків`,
       ...{ status: element.status, ghost: false, rows: null },
+      dead: describeDead(project.dead.of(id), 1, false),
     };
   };
 
@@ -295,6 +310,7 @@ export function insideScheme(project: Project, place: string): SchemeLevel {
       figure: file.after > 0 ? inLines(file.after) : '',
       change: `${signed(file.after - file.before)} рядків`,
       ...{ status: file.status, ghost: false, rows: null },
+      dead: describeDead(project.dead.of(file.id), 1, false),
     };
   };
 
@@ -338,5 +354,6 @@ export function insideScheme(project: Project, place: string): SchemeLevel {
     for (const folder of folders) addColumn(folder, inFolder(folder));
   }
   addColumn('Цей шар і нижчі', around(false));
-  return { scheme: { columns, links: [...links.values()] }, sources, ghosts: new Map() };
+  const scheme = { columns, links: [...links.values()], isWhole: false };
+  return { scheme, sources, ghosts: new Map() };
 }

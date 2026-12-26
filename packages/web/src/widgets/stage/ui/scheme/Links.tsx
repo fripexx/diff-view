@@ -7,7 +7,8 @@ import {
 import { memo, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { classNames } from '@/shared/lib';
-import { widthOf, type Route, type SchemeLink } from '@/shared/scheme';
+import { widthOf, type Box, type Route, type SchemeLink } from '@/shared/scheme';
+import { useExplore } from '@/features/explore';
 import { useLook } from './look';
 
 export type LinkEdge = Edge<{ link: SchemeLink; route: Route }, 'link'>;
@@ -61,20 +62,52 @@ export function Labels() {
   );
 }
 
+/** A dashed line to the left with a bar at its end: from here nobody uses the code. */
+export function Cuts({ boxes }: { boxes: ReadonlyMap<string, Box> }) {
+  const items = useLook((state) => state.items);
+  return (
+    <ViewportPortal>
+      <svg className="lbs stubs" aria-hidden="true">
+        {[...items].map(([id, look]) => {
+          const box = look.isCut ? boxes.get(id) : undefined;
+          if (!box) return null;
+          const [x, y] = [box.x, box.y + box.height / 2];
+          return (
+            <g key={id}>
+              <path className="d" d={`M${x} ${y}h-34`} />
+              <path d={`M${x - 34} ${y - 9}v18`} />
+              <text x={x - 34} y={y - 14}>
+                обрив
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </ViewportPortal>
+  );
+}
+
+const DEAD_LINES = [
+  ['var(--ink-soft)', 'імпорт', ''],
+  ['var(--heat-2)', 'звʼязок тупика', ''],
+  ['var(--heat-3)', 'обрив', 'cut'],
+] as const;
+
 const LINES = [
-  ['var(--ink-soft)', 'імпорт', false],
-  ['var(--added)', 'новий', false],
-  ['var(--removed)', 'прибраний', true],
-  ['var(--moved)', 'переміщення', true],
-  ['var(--violation)', 'порушення', false],
+  ['var(--ink-soft)', 'імпорт', ''],
+  ['var(--added)', 'новий', ''],
+  ['var(--removed)', 'прибраний', 'da'],
+  ['var(--moved)', 'переміщення', 'da'],
+  ['var(--violation)', 'порушення', ''],
 ] as const;
 
 export function LinesKey() {
+  const isDead = useExplore((state) => state.lens === 'dead');
   return (
     <div className="lines" aria-hidden="true">
-      {LINES.map(([color, title, isDashed]) => (
+      {(isDead ? DEAD_LINES : LINES).map(([color, title, style]) => (
         <span key={title} style={{ '--e': color } as CSSProperties}>
-          <i className={isDashed ? 'da' : ''} />
+          <i className={style} />
           {title}
         </span>
       ))}

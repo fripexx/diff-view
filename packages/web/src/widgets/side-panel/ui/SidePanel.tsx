@@ -4,6 +4,7 @@ import { editDraft, useDraft } from '@/features/edit-draft';
 import { explore, useExplore, type PanelTab } from '@/features/explore';
 import { PanelGrip } from '@/features/resize-panel';
 import { Icon, Tabs } from '@/shared/ui';
+import { DeadEndsTab } from './DeadEnds';
 import { Directories } from './Directories';
 import { DraftPanel } from './DraftPanel';
 import { ElementCard } from './ElementCard';
@@ -25,7 +26,7 @@ function Back({ title, onClick }: { title: string; onClick: () => void }) {
 }
 
 function Content({ project }: { project: Project }) {
-  const { place, selected, isPeeking, file, tab, query, mode } = useExplore();
+  const { place, selected, isPeeking, file, tab, query, mode, lens } = useExplore();
   const plan = useDraft((state) => state.plan);
   const isDesign = mode === 'design';
   const layer = place.kind === 'layer' ? project.layers.find(({ id }) => id === place.id) : null;
@@ -68,7 +69,7 @@ function Content({ project }: { project: Project }) {
   const element = project.elements.get(selected ?? '');
   const module = project.modules.get(selected ?? '');
   if ((module && !(isPeeking && !layer && !here)) || element) {
-    const tabs = { summary: isDesign ? 'До чернетки' : 'До підсумку', problems: isDesign ? 'До чернетки' : 'До порушень', files: 'До директорій' };
+    const tabs = { summary: isDesign ? 'До чернетки' : 'До підсумку', problems: isDesign ? 'До чернетки' : 'До порушень', dead: 'До тупиків', files: 'До директорій' };
     const title = hereTitle ? hereTitle : layer ? `До шару ${layer.name}` : tabs[tab];
     return (
       <>
@@ -84,12 +85,14 @@ function Content({ project }: { project: Project }) {
         <Back title="До всього застосунку" onClick={explore.up} />
         {inside && <ElementCard project={project} element={inside} />}
         {here && 'parts' in here && <ModuleCard project={project} module={here} />}
-        {layer && <LayerCard project={project} layer={layer} />}
+        {layer && lens === 'dead' && <DeadEndsTab project={project} layer={layer} />}
+        {layer && lens !== 'dead' && <LayerCard project={project} layer={layer} />}
       </>
     );
   }
   if (tab === 'files') return <Directories project={project} />;
   if (isDesign) return plan ? <PlanView plan={plan} /> : <DraftPanel project={project} />;
+  if (tab === 'dead') return <DeadEndsTab project={project} layer={null} />;
   return tab === 'problems' ? <ProblemsTab project={project} /> : <Summary project={project} />;
 }
 
@@ -115,7 +118,7 @@ interface SidePanelProps {
 }
 
 export function SidePanel({ project, error }: SidePanelProps) {
-  const { place, selected, isPeeking, file, tab, query, mode } = useExplore();
+  const { place, selected, isPeeking, file, tab, query, mode, lens } = useExplore();
   const changes = useDraft((state) => state.draft?.operations.length ?? 0);
   const field = useRef<HTMLInputElement>(null);
   const isRoot =
@@ -153,7 +156,8 @@ export function SidePanel({ project, error }: SidePanelProps) {
     mode === 'design'
       ? [{ id: 'summary', title: 'Чернетка', count: changes }, files]
       : [
-          { id: 'summary', title: 'Підсумок' },
+          // Four of them do not fit, so the list takes the place of the summary.
+          lens === 'dead' ? { id: 'dead', title: 'Тупики' } : { id: 'summary', title: 'Підсумок' },
           { id: 'problems', title: 'Порушення', count: active },
           files,
         ];

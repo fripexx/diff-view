@@ -35,6 +35,7 @@ function toSceneState(
           ),
     floor: state.place.kind === 'layer' ? state.place.id : null,
     lens: state.lens,
+    band: state.band,
     allLinks: state.allLinks,
     onlyChanged: state.onlyChanged,
     spread: state.spread,
@@ -43,11 +44,15 @@ function toSceneState(
   };
 }
 
-const levelOf = (project: Project | null, module: string | null, canAdd: boolean): Level | null => {
+const levelOf = (
+  project: Project | null,
+  module: string | null,
+  options: { canAdd: boolean; showDead: boolean },
+): Level | null => {
   if (!project) return null;
   return module !== null && project.modules.has(module)
     ? moduleLevel(project, module)
-    : applicationLevel(project, { canAdd });
+    : applicationLevel(project, options);
 };
 
 /** Ties the scene, which is not a React thing, to the state of the screen. */
@@ -64,17 +69,21 @@ export function useScene(
   const module =
     place.kind === 'module' ? (project?.elements.get(place.id)?.module ?? place.id) : null;
   const layer = place.kind === 'layer' ? place.id : null;
+  const showDead = useExplore((state) => state.lens === 'dead');
   const level = useMemo(
-    () => levelOf(project, module, isDesign),
-    [project, module, isDesign],
+    () => levelOf(project, module, { canAdd: isDesign, showDead }),
+    [project, module, isDesign, showDead],
   );
 
   const scene = useRef<SceneHandle | null>(null);
   const current = useRef<Level | null>(null);
   const shownProject = useRef<Project | null>(null);
-  const previous = useRef<{ module: string | null; layer: string | null; draft: string | null }>({
-    ...{ module, layer, draft: null },
-  });
+  const previous = useRef<{
+    module: string | null;
+    layer: string | null;
+    draft: string | null;
+    showDead: boolean;
+  }>({ module, layer, draft: null, showDead });
   /** What the draft stands on; null outside of design. */
   const draft = isDesign && project ? `${project.data.base} ${project.data.layers.join()}` : null;
   const [hasFailed, setFailed] = useState(false);
@@ -135,16 +144,17 @@ export function useScene(
     current.current = level;
     shownProject.current = project;
     scene.current.setState(toSceneState(useExplore.getState(), level, project));
-    // A step of a draft changes the tree on the spot; other levels are flown to.
+    // A step of a draft or a highlight changes the tree on the spot; other levels are flown to.
+    const isStep = draft !== null && previous.current.draft === draft;
     const isSamePlace =
-      draft !== null && previous.current.draft === draft && previous.current.module === module;
+      previous.current.module === module && (isStep || previous.current.showDead !== showDead);
     scene.current.setModel(level.scene, {
       from: previous.current.module,
       keepCamera: isSamePlace,
     });
-    previous.current = { ...previous.current, module, draft };
+    previous.current = { ...previous.current, module, draft, showDead };
     // Another module means another level, so `module` changes together with it.
-  }, [level, module, draft, project]);
+  }, [level, module, draft, project, showDead]);
 
   useEffect(() => {
     if (!project || !level) return;

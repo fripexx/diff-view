@@ -39,6 +39,10 @@ position:absolute;inset:0;overflow:hidden}
 .scheme .eg.key,.scheme .eg.on{opacity:1}.scheme .eg.on:not(.key){--e:var(--ink)}.scheme .eg.dim{opacity:.06}
 .scheme .lbs{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
 .scheme .lbs text{font:500 12px var(--sans);text-anchor:middle;fill:var(--ink-soft);paint-order:stroke;stroke:var(--ground);stroke-width:5px;stroke-linejoin:round}.scheme .lbs .added{fill:var(--added-ink)}.scheme .lbs .removed{fill:var(--removed-ink)}.scheme .lbs .moved{fill:var(--moved-ink)}.scheme .lbs .bad{fill:var(--violation-ink)}.scheme.far .lbs{display:none}
+.scheme .eg.dead{--e:var(--heat-2)}
+.scheme .stubs path{fill:none;stroke:var(--heat-3);stroke-width:2.5}.scheme .stubs .d{stroke-dasharray:5 4}.scheme .stubs text{fill:var(--ink)}.scheme.far .stubs{display:block}.scheme.far .stubs text{display:none}.scheme.far .stubs path{stroke-width:5}
+.scheme .cd.maybe::before{background:none;border:2px solid var(--c);border-right:0;width:5px}.scheme .cd .vl.t{padding:0 7px;border-radius:9px;line-height:18px;align-self:center;box-shadow:inset 0 0 0 1px var(--line)}.scheme .cd .ft .vl.t{margin:-2px 0}
+.scheme .lines .cut{position:relative;overflow:visible;border-top-style:dashed}.scheme .lines .cut::before{content:"";position:absolute;left:0;top:-6px;height:10px;border-left:2px solid var(--e)}
 .scheme .cols{position:absolute;inset:0 0 auto;height:36px;overflow:hidden;background:var(--panel);border-bottom:1px solid var(--line)}
 .scheme .cols>div{position:absolute;left:0;top:0;height:36px;display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}
 .scheme .cols button,.scheme .cols span{overflow:hidden;text-overflow:ellipsis;font-weight:600}.scheme .cols button:hover{color:var(--link);text-decoration:underline}.scheme .cols small{font-size:12px;color:var(--ink-soft)}

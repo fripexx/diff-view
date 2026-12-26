@@ -19,7 +19,10 @@ export const screenViewSchema = z
       .enum(['all', 'usual'])
       .optional()
       .describe('All links, or only those that matter for the highlight'),
-    highlight: z.enum(['changes', 'violations']).optional(),
+    highlight: z
+      .enum(['changes', 'violations', 'dead-ends'])
+      .optional()
+      .describe('dead-ends: code that the application never reaches; only in review'),
     module: name
       .nullable()
       .optional()
@@ -28,6 +31,10 @@ export const screenViewSchema = z
   })
   .refine((view) => Object.values(view).some((value) => value !== undefined), {
     error: 'Не сказано, що показати',
+  })
+  .refine(({ mode, highlight }) => mode !== 'design' || highlight !== 'dead-ends', {
+    path: ['highlight'],
+    error: 'Тупики видно лише в ревʼю',
   }) satisfies z.ZodType<ScreenView, unknown>;
 
 /** The same as an address, for a screen that is not open yet. */

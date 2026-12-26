@@ -37,7 +37,7 @@ describe('text', () => {
 
 describe('layout', () => {
   const block = (id: string, floor: string, lines: number): SceneBlock => ({
-    ...{ id, floor, label: id, status: null, movedFrom: null, ghost: false, action: null },
+    ...{ id, floor, label: id, status: null, movedFrom: null, ghost: false, action: null, dead: null },
     slabs: [{ id, before: lines, after: lines, status: null }],
   });
   const floor = (id: string) => ({

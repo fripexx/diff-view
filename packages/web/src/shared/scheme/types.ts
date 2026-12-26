@@ -1,4 +1,4 @@
-import type { Status, Timeline } from '@/shared/scene';
+import type { Dead, DeadLink, SceneState, Status, Timeline } from '@/shared/scene';
 import type { IconName } from '@/shared/ui';
 
 /** What the scheme shows. It knows columns, cards and links, but nothing about reviews or FSD. */
@@ -19,6 +19,7 @@ export interface SchemeRow {
   /** Small text on the right. */
   figure: string;
   status: Status | null;
+  dead: Dead | null;
   ghost: false;
 }
 
@@ -34,6 +35,8 @@ export interface SchemeItem {
   /** What has happened to it, in place of the figure. */
   change: string;
   status: Status | null;
+  /** For a frame it sums up the rows. */
+  dead: Dead | null;
   /** Only marks the old place of a moved item. */
   ghost: boolean;
   /** Null for a card. A frame holds rows, and links lead to them. */
@@ -65,6 +68,7 @@ export interface SchemeLink {
   cycle: boolean;
   /** Not an import, but the way of a moved item. */
   move: boolean;
+  dead: DeadLink | null;
   /** Leads to a frame or a row, so it waits until somebody asks for it. */
   quiet: boolean;
 }
@@ -73,6 +77,8 @@ export interface SchemeModel {
   /** From left to right. */
   columns: SchemeColumn[];
   links: SchemeLink[];
+  /** The whole application: here a highlight makes everything else pale. */
+  isWhole: boolean;
 }
 
 export interface SchemeState {
@@ -82,7 +88,9 @@ export interface SchemeState {
   found: ReadonlySet<string> | null;
   /** Only this column is bright. */
   column: string | null;
-  lens: 'diff' | 'rules';
+  lens: SceneState['lens'];
+  /** Only dead ends of this level are bright. */
+  band: number | null;
   /** From base, 0, to head, 1. */
   time: number;
   timeline: Pick<Timeline, 'block' | 'link'>;

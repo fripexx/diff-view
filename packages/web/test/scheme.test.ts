@@ -15,16 +15,16 @@ import {
 } from '@/shared/scheme';
 
 const item = (id: string, rows: string[] | null = null): SchemeItem => ({
-  ...{ id, label: id, title: id, icon: 'file', color: 'app', figure: '', change: '', status: null, ghost: false },
+  ...{ id, label: id, title: id, icon: 'file', color: 'app', figure: '', change: '', status: null, ghost: false, dead: null },
   description: { text: '', isGuess: false, source: '' },
   rows:
     rows?.map((row) => ({
-      ...{ id: `${id}/${row}`, label: row, title: row, icon: 'file' as const, figure: '', status: null, ghost: false as const },
+      ...{ id: `${id}/${row}`, label: row, title: row, icon: 'file' as const, figure: '', status: null, ghost: false as const, dead: null },
     })) ?? null,
 });
 const link = (from: string, to: string, change: Partial<SchemeLink> = {}): SchemeLink => ({
   ...{ id: `${from}>${to}`, from, to, imports: 1, name: '', status: null, bad: false },
-  ...{ quiet: to.includes('/'), cycle: false, move: false },
+  ...{ quiet: to.includes('/'), cycle: false, move: false, dead: null },
   ...change,
 });
 const column = (id: string, items: SchemeItem[]) => ({
@@ -34,6 +34,7 @@ const many = (prefix: string, count: number): SchemeItem[] =>
   Array.from({ length: count }, (_, index) => item(`${prefix}${index}`));
 
 const model: SchemeModel = {
+  isWhole: true,
   columns: [
     column('pages', many('p', 4)),
     column('features', many('f', 40)),
@@ -114,7 +115,7 @@ describe('layout of the scheme', () => {
 
   it('puts a long column in several lanes, but a short scheme in one', () => {
     expect(arranged[1]!.lanes.length).toBeGreaterThan(1);
-    const small = arrangeScheme({ columns: [column('a', many('a', 3)), column('b', many('b', 4))], links: [] });
+    const small = arrangeScheme({ columns: [column('a', many('a', 3)), column('b', many('b', 4))], links: [], isWhole: true });
     expect(small.map(({ lanes }) => lanes.length)).toEqual([1, 1]);
   });
 
@@ -128,7 +129,7 @@ describe('layout of the scheme', () => {
 
 describe('look of the scheme', () => {
   const usual: SchemeState = {
-    ...{ selected: null, hovered: null, found: null, column: null, lens: 'diff' },
+    ...{ selected: null, hovered: null, found: null, column: null, lens: 'diff', band: null },
     ...{ allLinks: false, plainLinks: true, onlyChanged: false },
     ...{ time: 1, timeline: linearTimeline },
   };
@@ -166,8 +167,41 @@ describe('look of the scheme', () => {
     expect(labels.map(({ text }) => text).sort()).toEqual(['1', 'e1 · 1']);
   });
 
+  it('brings dead ends forward, and only them', () => {
+    const dead = (level: number) => ({
+      ...{ level, levels: [level], word: '', isTag: false, isMaybe: false, isCut: level > 1 },
+    });
+    const cut: SchemeModel = {
+      isWhole: true,
+      columns: [
+        column('a', [{ ...item('start'), dead: dead(2) }, item('used')]),
+        column('b', [{ ...item('chained'), dead: dead(1) }]),
+      ],
+      links: [
+        link('start', 'chained', { dead: { levels: [2], isWhole: true } }),
+        link('used', 'chained', { bad: true }),
+      ],
+    };
+    const at = (change: Partial<SchemeState> = {}) => {
+      const { items, links } = lookAtScheme(cut, { ...usual, lens: 'dead', ...change });
+      const pick = (test: (id: string) => boolean | undefined) => [...items.keys()].filter(test);
+      return {
+        lit: pick((id) => items.get(id)?.isLit),
+        cut: pick((id) => items.get(id)?.isCut),
+        tones: [...links.values()].map((look) => look.tone),
+      };
+    };
+    // Violations have no colour here.
+    expect(at()).toEqual({ lit: ['start', 'chained'], cut: ['start'], tones: ['dead', null] });
+    expect(at({ band: 1 })).toMatchObject({ lit: ['chained'], cut: [] });
+    expect(at({ lens: 'diff' })).toMatchObject({ cut: [], tones: [null, 'bad'] });
+    const none = lookAtScheme(model, { ...usual, lens: 'dead' }).items;
+    expect([...none.values()].every((look) => look.isLit)).toBe(true);
+  });
+
   it('marks what the branch has done, step by step', () => {
     const review: SchemeModel = {
+      isWhole: true,
       columns: [
         column('a', [{ ...item('new'), status: 'added' }, { ...item('gone'), status: 'removed' }]),
         column('b', [{ ...item('ghost'), status: 'moved', ghost: true }, item('ui', ['Button'])]),

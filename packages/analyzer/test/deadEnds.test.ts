@@ -143,6 +143,8 @@ describe('dead ends', () => {
       scanFiles({ ...PROJECT, 'src/pages/home/index.ts': 'const load = (path: string) => import(path);' }),
     );
     expect(report.untraced).toEqual([{ path: 'src/pages/home/index.ts', line: 1, text: 'path' }]);
+    const lost = findDeadEnds(scanFiles({ 'src/app/main.ts': `import './gone';` }));
+    expect(lost.untraced).toEqual([{ path: 'src/app/main.ts', line: 1, text: './gone' }]);
   });
 
   it('are not sure when loading alone does something, or a tool uses the code', () => {

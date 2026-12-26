@@ -99,7 +99,7 @@ export interface ScreenView {
   view?: 'tree' | 'floors' | 'scheme' | '2d' | '3d' | undefined;
   mode?: 'review' | 'design' | undefined;
   links?: 'all' | 'usual' | undefined;
-  highlight?: 'changes' | 'violations' | undefined;
+  highlight?: 'changes' | 'violations' | 'dead-ends' | undefined;
   /** Name like `features/share`; null selects nothing. */
   module?: string | null | undefined;
   file?: string | undefined;

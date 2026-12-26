@@ -12,8 +12,15 @@ const NAMES = [
   'added',
   'changed',
   'violation',
+  'heat-1',
+  'heat-2',
+  'heat-3',
 ] as const;
 export type ColorName = (typeof NAMES)[number];
+
+/** Of a dead end by its level. */
+export const heatOf = (level: number): ColorName =>
+  level >= 3 ? 'heat-3' : level === 2 ? 'heat-2' : 'heat-1';
 
 /** Colours of the design system, read from the CSS variables, so themes work by themselves. */
 export function createPalette(host: HTMLElement) {

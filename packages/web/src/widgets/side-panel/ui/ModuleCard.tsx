@@ -4,6 +4,7 @@ import { explore, useExplore } from '@/features/explore';
 import { classNames, inImports, number, signed } from '@/shared/lib';
 import { Icon, Row, Tabs } from '@/shared/ui';
 import { openModule } from '../model/navigate';
+import { DeadNote } from './DeadEnds';
 import { Description } from './Description';
 import { FileTree } from './Directories';
 import { ProblemList } from './Problems';
@@ -194,6 +195,7 @@ export function ModuleCard({ project, module }: { project: Project; module: Proj
       <p className={classNames(module.status === null ? 'soft' : `t-${module.status}`)}>
         {isDesign ? describeInDraft(module) : describe(module)}
       </p>
+      <DeadNote project={project} id={module.id} />
       {isDesign && <ModuleEditor project={project} module={module} />}
       {!isHere && hasCode && (
         <button className="go" onClick={() => explore.enter(module.id)}>

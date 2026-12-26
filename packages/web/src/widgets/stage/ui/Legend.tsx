@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { DEAD_TITLES } from '@/entities/review';
 import { useExplore } from '@/features/explore';
 
 /** A slab of a block in the drawing: its base is at `y`. */
@@ -35,6 +36,35 @@ const LINES = [
   ['var(--moved)', 'переміщення', 'da'],
   ['var(--violation)', 'порушення', ''],
 ] as const;
+
+const heat = (level: number): CSSProperties =>
+  ({ '--k': `var(--heat-${level})` }) as CSSProperties;
+
+function DeadLegend() {
+  return (
+    <div className="leg wide">
+      <p>
+        <b>Тупик</b> є кодом, до якого не можна дійти від app. Решта бліда.
+      </p>
+      <p>
+        <b>Риска на кінці лінії</b> стоїть там, де ланцюжок обривається: далі цей код ніхто не
+        використовує.
+      </p>
+      <div className="keys">
+        {([3, 2, 1] as const).map((level) => (
+          <span key={level}>
+            <i className="k heat" style={heat(level)} />
+            {DEAD_TITLES[level]}
+          </span>
+        ))}
+        <span>
+          <i className="k heat maybe" style={heat(3)} />
+          Можливо, не тупик
+        </span>
+      </div>
+    </div>
+  );
+}
 
 function SchemeLegend() {
   return (
@@ -81,6 +111,16 @@ function SchemeLegend() {
 }
 
 export function Legend() {
+  const isDead = useExplore((state) => state.lens === 'dead');
+  return (
+    <>
+      {isDead && <DeadLegend />}
+      <ViewLegend />
+    </>
+  );
+}
+
+function ViewLegend() {
   const isScheme = useExplore((state) => state.view === 'scheme');
   const isDiff = useExplore((state) => state.lens === 'diff');
   const isModule = useExplore((state) => state.place.kind === 'module');

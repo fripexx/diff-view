@@ -12,9 +12,13 @@ export interface ItemLook {
   mark: Status | 'was' | null;
   /** The mark also has a sign and tells about the change in words. */
   isTold: boolean;
+  /** Level of a dead end, when they are highlighted. */
+  dead: number | null;
+  /** The way to the application is cut here, and the cut is drawn. */
+  isCut: boolean;
 }
 
-export type LinkTone = 'added' | 'removed' | 'moved' | 'bad';
+export type LinkTone = 'added' | 'removed' | 'moved' | 'bad' | 'dead';
 
 export interface LinkLook {
   isShown: boolean;
@@ -46,13 +50,14 @@ function indexRows({ columns }: SchemeModel) {
   return { rows, frame };
 }
 
-type Entry = Pick<SchemeItem | SchemeRow, 'id' | 'status' | 'ghost'>;
+type Entry = Pick<SchemeItem | SchemeRow, 'id' | 'status' | 'ghost' | 'dead'>;
 
 /** Decides what is bright, what is marked and which lines are drawn. */
 export function lookAtScheme(model: SchemeModel, state: SchemeState): SchemeLook {
   const { rows, frame } = indexRows(model);
-  const { time, timeline, lens } = state;
+  const { time, timeline, lens, band } = state;
   const isDiff = lens === 'diff';
+  const isDead = lens === 'dead';
   const entries = new Map<string, Entry>(
     model.columns.flatMap(({ items }) =>
       items.flatMap((item) => [item, ...(item.rows ?? [])].map((one) => [one.id, one] as const)),
@@ -86,13 +91,21 @@ export function lookAtScheme(model: SchemeModel, state: SchemeState): SchemeLook
   if (selected.size > 0) {
     for (const link of current) if (touches(selected, link)) near.add(link.from).add(link.to);
   }
-  const bad = current.filter((link) => link.bad);
+  const isInBand = (levels: readonly number[] | undefined): boolean =>
+    levels !== undefined && (band === null || levels.includes(band));
+  // With no dead ends there is nothing to bring forward, so nothing fades.
+  const isPale =
+    isDead && model.isWhole && [...entries.values()].some((entry) => entry.dead !== null);
+  const bad = isDead ? [] : current.filter((link) => link.bad);
   const troubled = new Set(bad.flatMap(({ from, to }) => [from, to]));
   const guilty = new Set(time > SETTLED ? bad.map(({ from }) => from) : []);
-  const isLit = (id: string, column: string): boolean => {
+  const isLit = ({ id, dead }: Entry, column: string): boolean => {
     if (selected.size > 0) return near.has(id);
     if (state.found) return state.found.has(id);
-    if (state.column !== null) return state.column === column;
+    const isHere = state.column === null || state.column === column;
+    if (isDead && band !== null) return isHere && isInBand(dead?.levels);
+    if (state.column !== null) return isHere;
+    if (isDead) return !isPale || dead !== null;
     return isDiff || troubled.has(id);
   };
   const markOf = ({ id, status, ghost }: Entry): ItemLook['mark'] => {
@@ -105,8 +118,12 @@ export function lookAtScheme(model: SchemeModel, state: SchemeState): SchemeLook
     for (const item of column.items) {
       const look = (entry: Entry): ItemLook => {
         const mark = markOf(entry);
+        const isBright = isLit(entry, column.id);
+        const isAsked = selected.size === 0 || selected.has(entry.id);
         return {
-          ...{ mark, isTold: isDiff && mark !== null, isLit: isLit(entry.id, column.id) },
+          ...{ mark, isTold: isDiff && mark !== null, isLit: isBright },
+          dead: isDead ? (entry.dead?.level ?? null) : null,
+          isCut: isDead && isBright && isAsked && present.has(entry.id) && entry.dead?.isCut === true,
           isSelected: entry.id === state.selected,
           isBad: guilty.has(entry.id),
           isShown: present.has(entry.id),
@@ -132,7 +149,8 @@ export function lookAtScheme(model: SchemeModel, state: SchemeState): SchemeLook
   for (const link of model.links) {
     const { id, status } = link;
     let tone: LinkTone | null = null;
-    if (link.bad) tone = 'bad';
+    if (isDead) tone = link.dead && !link.move ? 'dead' : null;
+    else if (link.bad) tone = 'bad';
     else if (!isDiff) tone = null;
     else if (link.move) tone = 'moved';
     else if (status === 'added' || (progress.get(id) ?? 1) > COME) tone = status;
@@ -147,7 +165,9 @@ export function lookAtScheme(model: SchemeModel, state: SchemeState): SchemeLook
       isShown:
         isBorn(link) &&
         ends.every((end) => end?.isShown === true) &&
-        (tone !== null || isOn || (isUsual && !link.move)),
+        ((tone === 'dead' ? isInBand(link.dead?.levels) : tone !== null) ||
+          isOn ||
+          (isUsual && !link.move)),
     });
   }
   return { items, links };
@@ -193,7 +213,8 @@ export function placeLabels(
     // Many lines may come to one place, but there each of them is seen best at its start.
     const isTarget = link.to === (selected ?? hovered);
     const { x, y } = route.labels[isTarget ? 'start' : 'end'];
-    return [{ id: link.id, text: textOf(link, look), tone: look.tone, x, y: y + 4 }];
+    const text = textOf(link, look);
+    return text === '' ? [] : [{ id: link.id, text, tone: look.tone, x, y: y + 4 }];
   });
   wanted.sort((a, b) => a.y - b.y);
   const placed: LinkLabel[] = [];
@@ -212,6 +233,7 @@ function textOf({ name, imports, cycle }: SchemeLink, { tone }: LinkLook): strin
   if (tone === 'bad') return cycle ? 'цикл' : 'порушення';
   if (tone === 'moved') return 'переміщено';
   if (tone === 'removed') return 'прибрано';
+  if (tone === 'dead') return name;
   const what = name === '' && tone === 'added' ? 'новий' : name;
   return what === '' ? String(imports) : `${what} · ${imports}`;
 }

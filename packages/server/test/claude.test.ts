@@ -118,7 +118,7 @@ describe('tools', () => {
   it('are few and say which of them change something', async () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([
-      ...['get_architecture', 'get_module', 'get_changes', 'get_file_changes'],
+      ...['get_architecture', 'get_module', 'get_changes', 'get_dead_ends', 'get_file_changes'],
       ...['get_draft', 'change_draft', 'get_plan', 'check'],
       'show_on_screen',
     ]);
@@ -187,6 +187,32 @@ describe('tools', () => {
     expect(changes.other_files.join()).toMatch(/package\.json,added src\/shared\/lib\/pad\.test\.ts/);
     const { text } = await call('get_file_changes', { file: 'package.json', head: 'chore/deps' });
     expect(text).toContain('+{ "dependencies": { "left-pad": "1.0.0" } }');
+  });
+
+  it('tell which code the application never reaches', async () => {
+    write('src/shared/ui/Sign/index.ts', 'export const Sign = 1;\n');
+    write('src/shared/ui/Sign/Sign.test.ts', "import { Sign } from './index';\n");
+    write('src/widgets/fresh/index.ts', "import { User } from '@/entities/user';\n");
+    const all = await ask('get_dead_ends');
+    expect(all.starts_at).toEqual(['src/app (layer)']);
+    const of = (name: string) => all.dead_ends.find((item: { name: string }) => item.name === name);
+    expect(of('widgets/fresh')).toEqual({
+      ...{ name: 'widgets/fresh', status: 'new' },
+      reason: 'it uses others, but nobody uses it: the chain from app breaks here',
+    });
+    expect(of('shared/ui/Sign').used_in_tests).toEqual(['src/shared/ui/Sign/Sign.test.ts']);
+    expect(of('widgets/message-list').used_by).toEqual(['pages/chat']);
+    const widgets = await ask('get_dead_ends', { layer: 'widgets' });
+    expect(widgets.dead_ends.map((item: { name: string }) => item.name)).toEqual([
+      ...['widgets/footer', 'widgets/fresh', 'widgets/message-list'],
+    ]);
+    expect((await ask('get_changes')).new_dead_ends).toEqual(['shared/ui/Sign', 'widgets/fresh']);
+    // The same list as the screen gets.
+    const { reviews } = openProject({ path: shelf, base: BASE, cacheFolder: cache });
+    const branch = await ask('get_dead_ends', { head: HEAD });
+    const { deadEnds } = reviews.review(BASE, HEAD).review.diff;
+    expect(branch.dead_ends).toHaveLength(deadEnds.items.length);
+    expect(await call('get_dead_ends', { layer: 'none' })).toMatchObject({ isError: true });
   });
 
   it('refuse a name of a branch that looks like an option', async () => {

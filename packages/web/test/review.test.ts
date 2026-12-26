@@ -37,6 +37,32 @@ const moduleOf = (short: string) => {
   return module;
 };
 
+describe('dead ends', () => {
+  it('are the same in all three views', () => {
+    const { items } = project.dead;
+    expect(items.length).toBe(data.review.diff.deadEnds.items.length);
+    expect(new Set(items.map((item) => item.level))).toEqual(new Set([1, 2, 3]));
+    const modules = new Set(items.map((item) => item.module));
+
+    // The tree and the floors are drawn from the same level.
+    const { scene } = applicationLevel(project, { showDead: true });
+    const blocks = scene.blocks.filter((block) => block.dead !== null).map(({ id }) => id);
+    expect(new Set(blocks)).toEqual(modules);
+    const cards = applicationScheme(project).scheme.columns.flatMap((column) => column.items);
+    const units = cards.flatMap((card): { id: string; dead: unknown }[] => card.rows ?? [card]).filter((one) => one.dead !== null);
+    expect(new Set(units.map(({ id }) => id))).toEqual(new Set(items.map((item) => item.id)));
+  });
+
+  it('colour only their own part of a folder, and its size stays', () => {
+    const api = moduleOf('shared/api');
+    const { scene } = applicationLevel(project, { showDead: true });
+    const block = scene.blocks.find(({ id }) => id === api.id)!;
+    expect(block.dead).toMatchObject({ word: '1 з 2', isCut: true });
+    expect(block.slabs.map((slab) => slab.dead)).toEqual([undefined, 3]);
+    expect(sum(block.slabs, 'after')).toBe(api.after);
+  });
+});
+
 describe('project', () => {
   it('has the same sizes as the review', () => {
     const { before, after } = data.review.diff.size;

@@ -9,12 +9,15 @@ interface Lens {
   id: SceneState['lens'] | null;
   title: string;
   about: string;
+  /** Tells about running code, and a draft has none. */
+  onlyReview?: boolean;
 }
 
 /** Lenses without an id wait for data that nothing collects yet. */
 const LENSES: Lens[] = [
   { id: 'diff', title: 'Зміни', about: 'Що гілка додала, змінила і прибрала' },
   { id: 'rules', title: 'Порушення', about: 'Лише звʼязки, які порушують правила' },
+  { id: 'dead', title: 'Тупики', about: 'Код, до якого не доходить app', onlyReview: true },
   { id: null, title: 'Ризик', about: 'Ще немає даних: потрібні історія й покриття' },
   { id: null, title: 'Тести', about: 'Ще немає даних про покриття' },
   { id: null, title: 'Частота змін', about: 'Ще немає даних з історії git' },
@@ -35,6 +38,7 @@ const VIEWS: { id: View; title: string }[] = [
 
 function LensMenu() {
   const lens = useExplore((state) => state.lens);
+  const isDesign = useExplore((state) => state.mode === 'design');
   return (
     <Popover
       label="Підсвітка"
@@ -51,7 +55,7 @@ function LensMenu() {
     >
       {(close) => (
         <div className="menu">
-          {LENSES.map(({ id, title, about }) => (
+          {LENSES.filter((item) => !(isDesign && item.onlyReview)).map(({ id, title, about }) => (
             <button
               key={title}
               role="menuitemradio"

@@ -19,12 +19,13 @@ import {
 import { createCameraRig } from './camera';
 import { createLabelPlacer, type FloorLabel } from './labels';
 import { arrange, cornersOf, ease, scaleOf, slabHeight, type Arrangement, type FloorPlace } from './layout';
-import { createPalette } from './palette';
+import { createPalette, heatOf } from './palette';
 import { listenPointer } from './pointer';
 import { linearTimeline } from './timeline';
 import type { Offer, SceneEvents, SceneModel, SceneState, Timeline, ViewAngle } from './types';
 import {
   bendLink,
+  CUT_HEIGHT,
   createBlockView,
   createHull,
   createLinkView,
@@ -310,10 +311,18 @@ export function createScene({ stage, labels, state: initial, events }: SceneOpti
     return result;
   };
 
-  const isLit = (view: BlockView, near: Set<BlockView> | null): boolean => {
+  const isInBand = (levels: readonly number[] | undefined): boolean =>
+    levels !== undefined && (state.band === null || levels.includes(state.band));
+
+  const isLit = (view: BlockView, near: Set<BlockView> | null, isPale: boolean): boolean => {
     if (near) return near.has(view);
     if (state.found) return state.found.has(view.block.id);
-    if (state.floor !== null) return view.block.floor === state.floor;
+    const isHere = state.floor === null || view.block.floor === state.floor;
+    if (state.lens === 'dead' && state.band !== null) {
+      return isHere && isInBand(view.block.dead?.levels);
+    }
+    if (state.floor !== null) return isHere;
+    if (state.lens === 'dead') return !isPale || view.block.dead !== null;
     return state.lens !== 'rules' || [...view.out, ...view.in].some(({ link }) => link.bad);
   };
 
@@ -359,6 +368,8 @@ export function createScene({ stage, labels, state: initial, events }: SceneOpti
         if (block.movedFrom !== null) material.color.lerp(colors.moved, progress);
         else if (slab.status === 'added') material.color.lerp(colors.added, change);
         if (slab.status === 'changed') material.color.lerp(colors.changed, change);
+      } else if (lens === 'dead' && slab.dead !== undefined) {
+        material.color.copy(colors[heatOf(slab.dead)]);
       }
       // What is gone stays as a dark dashed outline with an almost empty body.
       const faded = Math.max(gone, slab.status === 'removed' ? change : 0);
@@ -379,6 +390,15 @@ export function createScene({ stage, labels, state: initial, events }: SceneOpti
       if (lens === 'diff' && slab.status === 'changed' && view.lit) pulsing.push(material);
     }
     view.top = y;
+    view.lift = 0;
+    const dead = lens === 'dead' ? block.dead : null;
+    view.word.textContent = dead?.word ?? '';
+    view.word.hidden = dead === null;
+    if (!view.cut) return;
+    view.cut.visible = dead !== null && view.lit && gone === 0;
+    view.cut.position.y = y + 1.3;
+    view.cut.material.color.copy(colors['heat-3']);
+    if (view.cut.visible) view.lift = CUT_HEIGHT;
   };
 
   const lookAtLink = (view: LinkView, selected: BlockView | null): void => {
@@ -386,7 +406,9 @@ export function createScene({ stage, labels, state: initial, events }: SceneOpti
     const { lens, found, floor } = state;
     const isMine = selected !== null && (from === selected || to === selected);
     const isHot = hovered !== null && (from === hovered || to === hovered);
-    const isKey = link.bad || link.status === 'added';
+    const isBad = link.bad && lens !== 'dead';
+    const isDead = lens === 'dead' && link.dead !== null;
+    const isKey = isBad || link.status === 'added';
     const isWide = state.allLinks || model.showAllLinks;
 
     let isShown: boolean;
@@ -394,11 +416,12 @@ export function createScene({ stage, labels, state: initial, events }: SceneOpti
     else if (selected) isShown = isMine;
     else if (found) isShown = false;
     else if (floor !== null) isShown = from.block.floor === floor || to.block.floor === floor;
-    else isShown = link.bad || (lens === 'diff' && (isKey || link.move));
+    else if (isDead) isShown = link.dead?.isWhole === true && isInBand(link.dead.levels);
+    else isShown = isBad || (lens === 'diff' && (isKey || link.move));
 
     // Among many links the important ones come forward.
     const hasFocus = selected !== null || hovered !== null;
-    const isMain = hasFocus ? isMine || isHot : link.bad || (isKey && lens === 'diff');
+    const isMain = hasFocus ? isMine || isHot : isBad || isDead || (isKey && lens === 'diff');
     const soft = (isWide || floor !== null) && !isMain;
     const progress = timeline.link(link, state.time);
     const presence =
@@ -414,17 +437,19 @@ export function createScene({ stage, labels, state: initial, events }: SceneOpti
     if (view.isStale) bendLink(view, ease(flatness), scale);
 
     const isBack = hasFocus && soft;
-    const isStrong = link.bad || isMine || isHot;
-    const color = link.bad
-      ? colors.violation
-      : link.move
-        ? colors.moved
-        : colors[link.status ?? 'ink'];
+    const isStrong = isBad || isDead || isMine || isHot;
+    const color = isDead
+      ? colors['heat-2']
+      : isBad
+        ? colors.violation
+        : link.move
+          ? colors.moved
+          : colors[(lens === 'dead' && link.status === 'added' ? null : link.status) ?? 'ink'];
     const { material } = view.tube;
     material.color.copy(color);
     material.opacity = presence * (isBack ? 0.13 : soft ? 0.62 : isStrong ? 1 : 0.8);
     material.depthWrite = !soft;
-    const faint = isBack ? 0 : soft ? 0.05 : link.bad ? 0.35 : isStrong ? 0.18 : 0.08;
+    const faint = isBack ? 0 : soft ? 0.05 : isBad ? 0.35 : isStrong ? 0.18 : 0.08;
     view.through.material.color.copy(color);
     view.through.material.opacity = presence * faint;
     view.tip.scale.setScalar(soft ? 0.6 : 1);
@@ -442,8 +467,12 @@ export function createScene({ stage, labels, state: initial, events }: SceneOpti
     shade.opacity = palette.isDark() ? 0.26 : 0.1;
     labels.classList.toggle('linking', state.linking);
     trunk.visible = !state.allLinks && blocks.size > 0;
+    const isPale =
+      state.lens === 'dead' &&
+      !model.showAllLinks &&
+      model.blocks.some((block) => block.dead !== null);
     for (const view of blocks.values()) {
-      view.lit = isLit(view, near);
+      view.lit = isLit(view, near, isPale);
       lookAtBlock(view, shown === null || shown.has(view));
     }
     for (const link of links) lookAtLink(link, selected);

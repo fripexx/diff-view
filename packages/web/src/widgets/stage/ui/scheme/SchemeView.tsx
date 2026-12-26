@@ -43,7 +43,7 @@ import { Icon } from '@/shared/ui';
 import { startAdding } from '../../model/startAdding';
 import { GoToButton } from '../GoToButton';
 import { nodeTypes, type SchemeNode } from './Items';
-import { DrawnLine, edgeTypes, Labels, LinesKey, type LinkEdge } from './Links';
+import { Cuts, DrawnLine, edgeTypes, Labels, LinesKey, type LinkEdge } from './Links';
 import { canLink, useLook } from './look';
 import './scheme.css';
 
@@ -97,6 +97,7 @@ function toState(
         : new Set(ids.filter((id) => labelOf(project, id).toLowerCase().includes(query))),
     column: state.place.kind === 'layer' ? state.place.id : null,
     lens: state.lens,
+    band: state.band,
     allLinks: state.allLinks,
     plainLinks: state.scheme.plainLinks,
     onlyChanged: state.onlyChanged,
@@ -171,7 +172,7 @@ interface Size {
 /** Shown only while a part of the scheme is out of sight. */
 function SmallMap({ places, stage }: { places: SchemePlaces; stage: Size }) {
   const { x, y, zoom } = useViewport();
-  const isDiff = useExplore((state) => state.lens === 'diff');
+  const lens = useExplore((state) => state.lens);
   const isWhole =
     x >= 0 &&
     y >= HEAD &&
@@ -185,8 +186,9 @@ function SmallMap({ places, stage }: { places: SchemePlaces; stage: Size }) {
       width={MINIMAP_WIDTH}
       height={Math.round(height)}
       nodeColor={(node: SchemeNode) => {
-        const { status } = node.type === 'row' ? node.data.row : node.data.item;
-        if (isDiff && status !== null && node.type !== 'frame') return `var(--${status})`;
+        const { status, dead } = node.type === 'row' ? node.data.row : node.data.item;
+        if (lens === 'dead' && dead !== null && node.type !== 'frame') return `var(--heat-${dead.level})`;
+        if (lens === 'diff' && status !== null && node.type !== 'frame') return `var(--${status})`;
         return node.type === 'frame' ? 'var(--line)' : 'var(--ghost)';
       }}
       nodeBorderRadius={12}
@@ -297,10 +299,12 @@ function useCamera(places: SchemePlaces, stage: Size, project: Project) {
     const all = { x: 0, y: 0, width: places.width, height: places.height };
     if (isAll || zoom >= TINY) return centreOn(all, Math.max(zoom, MIN_ZOOM));
     // The whole scheme would be too small to read, so it opens at what matters.
-    const { selected, place } = useExplore.getState();
+    const { selected, place, lens } = useExplore.getState();
+    const deadIds = lens === 'dead' ? project.dead.items.map((item) => item.id) : [];
     const ids = [
       selected,
       place.kind === 'application' ? null : place.id,
+      ...deadIds,
       // Inside of a module its own files matter more than its neighbours.
       ...[...project.files.values(), ...project.modules.values()].flatMap(({ id, status }) =>
         status === null ? [] : [id],
@@ -563,6 +567,7 @@ function Scheme({ project }: { project: Project }) {
         }}
       >
         <Labels />
+        <Cuts boxes={places.boxes} />
         <SmallMap places={places} stage={size} />
       </ReactFlow>
       <Heads places={places} />

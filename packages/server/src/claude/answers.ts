@@ -1,6 +1,7 @@
 import type { ArchitectureConfig, OpenedReview, Review, WorkingState } from '@archview/analyzer';
 import {
   explainViolation,
+  type DeadEnd,
   indexModules,
   type Description,
   type ElementLink,
@@ -219,6 +220,8 @@ export function tellChanges({ config, base, head, diff, violations, otherFiles }
       .filter((change) => change.status === status)
       .map(({ link, from, to }) => `${nameOf(from)} -> ${nameOf(to)}${tellNames(link)}`)
       .sort(byText);
+  const deadEnds = (status: 'new' | 'resolved'): string[] =>
+    diff.deadEndChanges.filter((change) => change.status === status).map(({ id }) => nameOf(id));
   return {
     size: diff.size,
     modules,
@@ -236,9 +239,71 @@ export function tellChanges({ config, base, head, diff, violations, otherFiles }
       new_element_links: elementLinks('added'),
       removed_element_links: elementLinks('removed'),
       changed_descriptions: diff.descriptions.map(({ id }) => nameOf(id)),
+      new_dead_ends: deadEnds('new'),
+      resolved_dead_ends: deadEnds('resolved'),
     }),
     ...tellViolations(violations, config),
     fixed_violations: violations.resolved.map((violation) => tellViolation(violation, config)),
+  };
+}
+
+const REASONS: Record<DeadEnd['kind'], string> = {
+  unused: 'nobody uses it',
+  broken: 'it uses others, but nobody uses it: the chain from app breaks here',
+  'dead-users': 'only other dead ends use it',
+};
+const DOUBTS: Record<DeadEnd['doubts'][number]['reason'], string> = {
+  'whole-folder': 'imports the whole folder',
+  'lost-name': 'takes a name that was not found in any file',
+  pattern: 'imports by a name that is known only at run time',
+  'runs-on-load': 'loads it, and it does something right away',
+  outside: 'uses it, but it is a file outside of the layers',
+};
+
+/** Code that the application never reaches, the same list as on the screen. */
+export function tellDeadEnds({ config, base, head, diff }: Omit<Changes, 'violations'>, layer?: string) {
+  const { deadEnds, deadEndChanges } = diff;
+  if (deadEnds.entries.length === 0) {
+    return {
+      starts_at: [],
+      note: 'It is unknown where the application starts, so nothing can be told. Name the files or folders in the list "entries" of architecture.yaml.',
+    };
+  }
+  const { layers } = config.preset;
+  const known = [
+    elementNames(indexModules(head, layers), head),
+    elementNames(indexModules(base, layers), base),
+  ];
+  const nameOf = (id: string): string => known[0]?.(id) ?? known[1]?.(id) ?? pathOf(id);
+  const isWanted = (id: string): boolean =>
+    layer === undefined || nameOf(id) === layer || nameOf(id).startsWith(`${layer}/`);
+  const changes = new Map(deadEndChanges.map((change) => [change.id, change]));
+  return {
+    starts_at: deadEnds.entries.map(({ source, path }) => `${path} (${source})`),
+    dead_ends: deadEnds.items
+      .filter(({ id }) => isWanted(id))
+      .map(({ id, kind, isSure, doubts, users, tests }) => ({
+        name: nameOf(id),
+        reason: REASONS[kind],
+        status: changes.get(id)?.status ?? 'existing',
+        ...dropEmpty({
+          used_by: users.map(nameOf),
+          not_used_any_more_by: changes.get(id)?.lostUsers,
+          used_in_tests: tests,
+          maybe_used: isSure
+            ? []
+            : doubts.length > 0
+              ? doubts.map(({ reason, path }) => `${path} ${DOUBTS[reason]}`)
+              : ['one of its users may be used'],
+        }),
+      })),
+    ...dropEmpty({
+      resolved: deadEndChanges
+        .filter(({ id, status }) => status === 'resolved' && isWanted(id))
+        .map(({ id }) => nameOf(id)),
+      used_only_as_types: deadEnds.typesOnly.filter(isWanted).map(nameOf),
+      cannot_follow: deadEnds.untraced.map(({ path, line, text }) => `${path}:${line} ${text}`),
+    }),
   };
 }
 

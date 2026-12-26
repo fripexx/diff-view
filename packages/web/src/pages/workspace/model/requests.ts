@@ -37,7 +37,9 @@ export function showPending(project: Project): void {
 }
 
 /** Changes how the screen looks. The draft and files are out of reach here. */
-export function applyView({ view, mode, links, highlight, module, file }: ScreenView): void {
+export function applyView({ view, links, highlight, module, file, ...rest }: ScreenView): void {
+  // Dead ends exist only in review.
+  const mode = highlight === 'dead-ends' ? 'review' : rest.mode;
   const isOtherMode = mode !== undefined && mode !== useExplore.getState().mode;
   if (isOtherMode) explore.setMode(mode);
   if (highlight && LENS_OF[highlight] !== useExplore.getState().lens) {

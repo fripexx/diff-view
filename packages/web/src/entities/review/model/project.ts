@@ -1,6 +1,7 @@
 import type { Description, NodeChange, SharedElement } from '@archview/core';
 import type { ReviewData } from '@archview/server';
 import type { Status } from '@/shared/scene';
+import { collectDeadEnds, type DeadEnds } from './deadEnds';
 import { describeProblems, type Problem } from './problems';
 
 /** Both versions of the project as one tree: what is gone stays in it with a status. */
@@ -109,6 +110,7 @@ export interface Project {
   /** The same for single files: which of them takes the element. */
   elementUses: ProjectLink[];
   problems: Problem[];
+  dead: DeadEnds;
   /** Module that stands for a container or a file; null outside of the layers. */
   moduleOf: (id: string) => string | null;
 }
@@ -517,8 +519,19 @@ export function buildProject(data: ReviewData): Project {
       .sort((a, b) => (a.short < b.short ? -1 : 1)),
   }));
 
+  // A folder of the shared layer is counted by its elements.
+  const folders = new Set([...elements.values()].map((element) => element.module));
+  const uses = new Map<string, Set<string>>();
+  for (const { from, to, status } of [...moduleLinks, ...elementLinks]) {
+    if (status !== 'removed' && !folders.has(to)) uses.set(from, (uses.get(from) ?? new Set()).add(to));
+  }
+  const dead = collectDeadEnds({
+    ...{ data, modules, elements, files, shorten },
+    countUses: (id) => uses.get(id)?.size ?? 0,
+  });
+
   return {
-    ...{ data, layers, modules, files, moduleLinks, fileLinks, problems, moduleOf },
+    ...{ data, layers, modules, files, moduleLinks, fileLinks, problems, dead, moduleOf },
     ...{ elements, elementLinks, elementUses },
     name: diff.head.project.name,
     outside: [...files.values()].filter((file) => file.module === null),

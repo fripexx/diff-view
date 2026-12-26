@@ -18,14 +18,18 @@ export interface Look {
   lens: SceneState['lens'];
 }
 
-export const LENS_OF = { changes: 'diff', violations: 'rules' } as const;
+export const LENS_OF = { changes: 'diff', violations: 'rules', 'dead-ends': 'dead' } as const;
+const NAMES = { diff: null, rules: 'violations', dead: 'dead-ends' } as const;
 
 export function readLook(search: string): Look {
   const params = new URLSearchParams(search);
+  const lens = Object.entries(LENS_OF).find(([name]) => name === params.get('highlight'))?.[1];
+  // A design has no running application, so nothing can be said about what it reaches.
+  const isHidden = lens === 'dead' && params.get('mode') === 'design';
   return {
     view: parseView(params.get('view')),
     allLinks: params.get('links') === 'all',
-    lens: params.get('highlight') === 'violations' ? 'rules' : 'diff',
+    lens: lens === undefined || isHidden ? 'diff' : lens,
   };
 }
 
@@ -38,7 +42,7 @@ export function writeLook(search: string, { view, allLinks, lens }: Look): strin
   };
   put('view', view === 'tree' ? null : view);
   put('links', allLinks ? 'all' : null);
-  put('highlight', lens === 'rules' ? 'violations' : null);
+  put('highlight', NAMES[lens]);
   const text = params.toString();
   return text && `?${text}`;
 }

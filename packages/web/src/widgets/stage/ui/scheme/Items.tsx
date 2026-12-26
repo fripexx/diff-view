@@ -3,6 +3,7 @@ import { memo, type CSSProperties, type MouseEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { STATUS_WORDS, StatusMark } from '@/entities/review';
 import { editDraft } from '@/features/edit-draft';
+import { useExplore } from '@/features/explore';
 import { classNames, plural } from '@/shared/lib';
 import type { ItemLook, SchemeItem, SchemeRow } from '@/shared/scheme';
 import { Icon } from '@/shared/ui';
@@ -28,6 +29,28 @@ function useItem(id: string): { className: string; look: ItemLook | undefined } 
     look && !look.isShown && 'off',
   );
   return { className, look };
+}
+
+/** A strip in the colour of the dead end; only an outline when it may be none. */
+const stripOf = (
+  look: ItemLook | undefined,
+  { dead }: Pick<SchemeItem | SchemeRow, 'dead'>,
+): { className: string; style: CSSProperties } => {
+  if (look?.dead == null) return { className: '', style: {} };
+  return {
+    className: classNames('dead', dead?.isMaybe && 'maybe'),
+    style: { '--c': `var(--heat-${look.dead})` } as CSSProperties,
+  };
+};
+
+/** What stands on the right; with dead ends highlighted, only a word about them. */
+function Figure({ dead, children }: Pick<SchemeItem | SchemeRow, 'dead'> & { children: string }) {
+  const isDead = useExplore((state) => state.lens === 'dead');
+  return (
+    <span className={classNames('vl', isDead && dead?.isTag && 't')}>
+      {isDead ? dead?.word : children}
+    </span>
+  );
 }
 
 /** The same sign as in the lists of the panel. */
@@ -86,9 +109,14 @@ function About({ item: { description } }: { item: SchemeItem }) {
 
 const Card = memo(function Card({ data: { item, canStart } }: NodeProps<ItemNode>) {
   const { className, look } = useItem(item.id);
+  const strip = stripOf(look, item);
   return (
     <>
-      <div className={`cd ${className}`} style={colorOf(item)} title={item.title}>
+      <div
+        className={classNames('cd', className, strip.className)}
+        style={{ ...colorOf(item), ...strip.style }}
+        title={item.title}
+      >
         <span className="ic">
           <Icon name={item.icon} />
         </span>
@@ -97,7 +125,9 @@ const Card = memo(function Card({ data: { item, canStart } }: NodeProps<ItemNode
         <About item={item} />
         <span className="ft">
           <span>{item.description.source}</span>
-          <span className="vl">{look?.isTold && look.mark !== 'moved' ? item.change : item.figure}</span>
+          <Figure dead={item.dead}>
+            {look?.isTold && look.mark !== 'moved' ? item.change : item.figure}
+          </Figure>
         </span>
       </div>
       <Ends id={item.id} canStart={canStart} />
@@ -128,15 +158,20 @@ const Frame = memo(function Frame({ data: { item, canStart } }: NodeProps<ItemNo
 
 const Row = memo(function Row({ data: { row, isLast } }: NodeProps<RowNode>) {
   const { className, look } = useItem(row.id);
+  const strip = stripOf(look, row);
   return (
     <>
-      <div className={`cd rw ${isLast ? 'end ' : ''}${className}`} title={row.title}>
+      <div
+        className={classNames('cd rw', isLast && 'end', className, strip.className)}
+        style={strip.style}
+        title={row.title}
+      >
         <span className="fi">
           <Icon name={row.icon} className={row.icon === 'file' ? 'i-' : 'dir'} />
         </span>
         <b>{row.label}</b>
         <Mark look={look} />
-        <span className="vl">{row.figure}</span>
+        <Figure dead={row.dead}>{row.figure}</Figure>
       </div>
       <Ends id={row.id} />
     </>

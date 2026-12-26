@@ -36,7 +36,10 @@ export const deadEndsSchema = z.strictObject({
   items: z.array(deadEndSchema),
   /** Used, but only for types: nothing of it runs. */
   typesOnly: z.array(z.string()),
-  /** Places that load a file by a name known only at run time, so nobody can say which one. */
+  /**
+   * Imports that lead nobody knows where: the name is known only at run time, or no file was found.
+   * Any dead end may be used by them.
+   */
   untraced: usageSchema.shape.untraced,
 });
 export type DeadEnds = z.infer<typeof deadEndsSchema>;
@@ -81,10 +84,16 @@ function analyse(graph: Graph): Analysis {
   const folders = new Set(graph.elements.map((element) => element.parent));
   const shared = sharedLayerOf(graph);
 
+  const pathOf = (id: string): string => nodes.get(id)?.path ?? id.slice(id.indexOf(':') + 1);
   const entries = usage.entries.filter(
     ({ source, path }) => source !== 'layer' || nodes.has(`layer:${path}`),
   );
-  const { untraced } = usage;
+  const untraced = [
+    ...usage.untraced,
+    ...graph.unresolved.flatMap(({ from, specifier, line, reason }) =>
+      reason === 'not-found' ? [{ path: pathOf(from), line, text: specifier }] : [],
+    ),
+  ];
   if (entries.length === 0) {
     return { report: { entries, items: [], typesOnly: [], untraced }, live: new Map() };
   }
@@ -112,8 +121,6 @@ function analyse(graph: Graph): Analysis {
     if (!node || node.kind === 'file' || node.parent === null || top.has(node.parent)) return false;
     return unitOf(id) === id && !folders.has(id);
   };
-  const pathOf = (id: string): string => nodes.get(id)?.path ?? id.slice(id.indexOf(':') + 1);
-
   const incoming = new Map<string, Map<string, Link>>();
   const outgoing = new Map<string, Link[]>();
   const add = ({ path, ...link }: Omit<Link, 'paths'> & { path: string }): void => {

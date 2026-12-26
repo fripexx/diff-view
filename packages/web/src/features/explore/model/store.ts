@@ -7,7 +7,9 @@ export type Place =
   | { kind: 'layer'; id: string }
   /** Inside of a module, or of an element of the shared layer. */
   | { kind: 'module'; id: string };
-export type PanelTab = 'summary' | 'problems' | 'files';
+export type PanelTab = 'summary' | 'problems' | 'dead' | 'files';
+/** What the panel shows first with a highlight. */
+const TAB_OF = { diff: 'summary', rules: 'problems', dead: 'dead' } as const;
 export type ModuleTab = 'files' | 'links' | 'about';
 export type FileTab = 'code' | 'diff' | 'info';
 
@@ -36,6 +38,8 @@ export interface ExploreState {
   openFolders: ReadonlySet<string>;
   query: string;
   lens: SceneState['lens'];
+  /** Only this kind of dead ends stays bright. */
+  band: SceneState['band'];
   onlyChanged: boolean;
   allLinks: boolean;
   view: View;
@@ -116,12 +120,13 @@ export const useExplore = create<ExploreState>(() => ({
   selected: null,
   isPeeking: false,
   file: null,
-  tab: look.lens === 'rules' ? 'problems' : 'summary',
+  tab: TAB_OF[look.lens],
   moduleTab: 'files',
   fileTab: 'diff',
   openFolders: new Set(),
   query: '',
   ...look,
+  band: null,
   onlyChanged: false,
   angle: look.view === 'floors' ? 'flat' : 'normal',
   ...readGaps(),
@@ -170,7 +175,7 @@ export const explore = {
   },
 
   followMode(): void {
-    set({ mode: readMode(), lens: 'diff', tab: 'summary', time: 1, isPlaying: false });
+    set({ mode: readMode(), lens: 'diff', band: null, tab: 'summary', time: 1, isPlaying: false });
     explore.follow();
   },
 
@@ -185,7 +190,7 @@ export const explore = {
   follow(): void {
     const place = parsePlace(location.hash);
     set({
-      place,
+      ...{ place, band: null },
       selected: pendingSelection,
       ...{ isPeeking: false, file: null, query: '', offer: null, entering: null },
     });
@@ -243,9 +248,14 @@ export const explore = {
 
   setLens(lens: SceneState['lens']): void {
     set({
-      ...{ lens, selected: null, isPeeking: false, file: null },
-      tab: lens === 'rules' ? 'problems' : 'summary',
+      ...{ lens, band: null, selected: null, isPeeking: false, file: null },
+      tab: TAB_OF[lens],
     });
+  },
+
+  /** The same kind again shows all of them. */
+  setBand(band: number): void {
+    set((state) => ({ band: state.band === band ? null : band, selected: null }));
   },
 
   setView(view: View): void {

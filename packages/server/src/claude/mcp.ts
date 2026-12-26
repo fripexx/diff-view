@@ -11,6 +11,7 @@ import {
   tellChanges,
   tellCheck,
   tellComparison,
+  tellDeadEnds,
   tellDraft,
   tellFileChanges,
   tellModule,
@@ -131,6 +132,39 @@ export function createMcpServer(options: ProjectOptions): McpServer {
           otherFiles: review.otherFiles,
         }),
       };
+    }),
+  );
+
+  server.registerTool(
+    'get_dead_ends',
+    {
+      title: 'Dead ends',
+      description:
+        'Code that the application never reaches from its top layer or routes: modules, and elements of the shared layer. Tells why, who uses it, what the branch has added or resolved, and where it is not sure. It only informs: never remove code because of it unless the person asks, and check maybe_used first.',
+      inputSchema: z.object({
+        layer: z.string().optional().describe('Only this layer, for example "shared"'),
+        base,
+        head: z
+          .string()
+          .regex(/^[^-]/)
+          .optional()
+          .describe('Another branch or commit; by default the files on the disk'),
+      }),
+      annotations: reads,
+    },
+    guarded(({ layer, base: from = options.base, head }) => {
+      const state = (): Parameters<typeof tellDeadEnds>[0] => {
+        if (head === undefined) return working(from);
+        const { id, review } = project.reviews.review(from, head);
+        const { config, base: before } = project.reviews.opened(id)!;
+        return { config, base: before, head: review.diff.head, diff: review.diff };
+      };
+      const found = state();
+      const known = found.config.preset.layers.map((item) => item.name);
+      if (layer !== undefined && !known.includes(layer)) {
+        throw new Error(`No layer ${layer}. Layers: ${known.join(', ')}`);
+      }
+      return tellDeadEnds(found, layer);
     }),
   );
 

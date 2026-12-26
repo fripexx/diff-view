@@ -2,6 +2,27 @@
 
 export type Status = 'added' | 'changed' | 'removed' | 'moved';
 
+/** Code that the application never reaches. Levels: 3 nobody uses it, 2 a chain breaks here, 1 others like it do. */
+export interface Dead {
+  levels: number[];
+  /** The highest of them. */
+  level: number;
+  /** Short word next to the name. */
+  word: string;
+  /** The word tells about something special, so it has a frame. */
+  isTag: boolean;
+  isMaybe: boolean;
+  /** The way to the application is cut right here. */
+  isCut: boolean;
+}
+
+export interface DeadLink {
+  /** Of the dead ends that it starts at. */
+  levels: number[];
+  /** It leads to a dead end too. */
+  isWhole: boolean;
+}
+
 export interface SceneFloor {
   id: string;
   label: string;
@@ -21,6 +42,8 @@ export interface SceneSlab {
   before: number;
   after: number;
   status: Status | null;
+  /** Level, when this part is a dead end. */
+  dead?: number | undefined;
 }
 
 export interface SceneBlock {
@@ -35,6 +58,7 @@ export interface SceneBlock {
   ghost: boolean;
   /** What the button offers when the camera is close. */
   action: 'enter' | 'open' | null;
+  dead: Dead | null;
 }
 
 export interface SceneLink {
@@ -47,6 +71,7 @@ export interface SceneLink {
   bad: boolean;
   /** Not an import, but the way of a moved block. */
   move: boolean;
+  dead: DeadLink | null;
 }
 
 export interface SceneModel {
@@ -78,7 +103,9 @@ export interface SceneState {
   found: ReadonlySet<string> | null;
   /** Only this floor is bright. */
   floor: string | null;
-  lens: 'diff' | 'rules';
+  lens: 'diff' | 'rules' | 'dead';
+  /** Only dead ends of this level are bright. */
+  band: number | null;
   allLinks: boolean;
   onlyChanged: boolean;
   /** 1 is the normal distance. */

@@ -69,10 +69,12 @@ export function createLabelPlacer(
       put(element, Math.max(8, x - width), y - 18, width, 36);
     }
 
-    const isBad = (view: BlockView): boolean => view.out.some(({ link }) => link.bad);
+    const isDead = state.lens === 'dead';
+    const isBad = (view: BlockView): boolean => !isDead && view.out.some(({ link }) => link.bad);
     const rank = (view: BlockView): number => {
       if (view.block.id === state.selected) return 0;
       if (view === hovered) return 1;
+      if (isDead && view.block.dead !== null) return 1.5;
       if (isBad(view) || view.block.movedFrom !== null) return 2;
       if (view.block.status !== null || (state.selected !== null && view.lit)) return 3;
       return 4;
@@ -96,13 +98,14 @@ export function createLabelPlacer(
         'lab',
         isSelected && 'sel',
         !isSelected && state.time > 0.8 && isBad(view) && 'bad',
+        !isSelected && isDead && block.dead?.level === 3 && 'l3',
         block.movedFrom !== null && 'moved',
         block.ghost ? 'was' : block.status === 'removed' && view.progress > 0.5 && 'gone',
       ];
       const name = names.filter(Boolean).join(' ');
       if (label.className !== name) label.className = name;
       point.copy(view.now);
-      point.y += view.top + 0.25;
+      point.y += view.top + view.lift + 0.25;
       const [x, y] = toScreen();
       const { offsetWidth: width, offsetHeight: height } = label;
       const isPut = put(label, x - width / 2, y - height - 2, width, height, order < 2);

@@ -9,6 +9,12 @@ describe('address', () => {
     expect(readLook(search)).toEqual(look);
   });
 
+  it('keeps dead ends only in review', () => {
+    expect(readLook('?highlight=dead-ends').lens).toBe('dead');
+    expect(readLook('?highlight=dead-ends&mode=design').lens).toBe('diff');
+    expect(writeLook('', { ...readLook(''), lens: 'dead' })).toBe('?highlight=dead-ends');
+  });
+
   it('leaves out usual values', () => {
     const usual = readLook('');
     expect(usual).toEqual({ view: 'tree', allLinks: false, lens: 'diff' });

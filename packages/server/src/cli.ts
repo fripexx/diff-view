@@ -22,7 +22,7 @@ const USAGE = `Використання:
   archview check <шлях> [--config <файл>] [--out <файл>]
   archview diff <шлях> [--base <гілка>] [--head <гілка>] [--config <файл>] [--out <файл>]
   archview open <шлях> [--base <гілка>] [--head <гілка>] [--config <файл>] [--mode <режим>] [--port <номер>] [--no-open]
-  archview show <шлях> [--view tree|floors|scheme] [--mode <режим>] [--links all|usual] [--highlight changes|violations] [--module <модуль>] [--file <файл>] [--port <номер>] [--no-open]
+  archview show <шлях> [--view tree|floors|scheme] [--mode <режим>] [--links all|usual] [--highlight changes|violations|dead-ends] [--module <модуль>] [--file <файл>] [--port <номер>] [--no-open]
   archview plan <шлях> [--plan <номер>] [--out <файл>]
   archview compare <шлях> [--plan <номер>] [--base <гілка>] [--head <гілка>] [--out <файл>]
   archview claude <шлях> [--base <гілка>]
@@ -50,7 +50,7 @@ const USAGE = `Використання:
   --mode <режим>    що відкрити першим: review або design
   --view <вигляд>   tree: 3D-дерево; floors: поверхи (також 3d і 2d); scheme: схема з картками
   --links <які>     all: усі звʼязки; usual: лише важливі
-  --highlight <що>  changes або violations
+  --highlight <що>  changes, violations або dead-ends
   --module <модуль> вибрати модуль, наприклад features/share; порожнє значення знімає вибір
   --file <файл>     відкрити файл, шлях від кореня проєкту
   --plan <номер>    номер збереженого плану або шлях до spec.yaml
