@@ -8,6 +8,8 @@ export interface ArchitecturePreset {
   /** From the top layer to the bottom one. */
   layers: { name: string; sliced: boolean }[];
   rules: Rule[];
+  /** Modules that a new project starts with, as `layer/module`. */
+  starter: string[];
 }
 
 const fsdLayers = [
@@ -31,6 +33,7 @@ export const fsdPreset: ArchitecturePreset = {
   name: 'fsd',
   sourceRoots: ['src', '.'],
   layers: fsdLayers,
+  starter: ['app', 'pages/home', 'shared/ui', 'shared/api', 'shared/lib'],
   rules: [
     {
       id: 'layer-direction',
@@ -90,10 +93,97 @@ export const fsdPreset: ArchitecturePreset = {
   ],
 };
 
-/** Presets that architecture.yaml can name. */
-export const presets: ReadonlyMap<string, ArchitecturePreset> = new Map([
-  [fsdPreset.name, fsdPreset],
-]);
+/**
+ * A style where every layer uses only the layers below it. The top one starts the application and
+ * is a single module. Modules of the bottom layer may use each other: there is nothing lower to
+ * move the shared part to.
+ */
+function layeredPreset(
+  name: string,
+  [top = 'main', ...others]: string[],
+  starter: string[],
+): ArchitecturePreset {
+  const names = [top, ...others];
+  return {
+    name,
+    sourceRoots: ['src', '.'],
+    layers: names.map((layer) => ({ name: layer, sliced: layer !== top })),
+    starter: [top, ...starter],
+    rules: [
+      {
+        id: 'layer-direction',
+        type: 'layer-access',
+        title: 'Шар імпортує лише нижчі шари',
+        severity: 'error',
+        allow: Object.fromEntries(names.map((layer, index) => [layer, names.slice(index + 1)])),
+      },
+      {
+        id: 'slice-isolation',
+        type: 'isolated-modules',
+        title: 'Модулі одного шару не імпортують один одного',
+        severity: 'error',
+        layers: others.slice(0, -1),
+      },
+      {
+        id: 'slice-cycles',
+        type: 'module-cycles',
+        title: 'Немає циклів між модулями',
+        severity: 'warn',
+        layers: others,
+      },
+    ],
+  };
+}
+
+export const CUSTOM_PRESET = 'custom';
+const LAYER_NAME = /^[a-z0-9][a-z0-9-]*$/;
+const MAX_LAYERS = 10;
+
+/** Own layers from the top one down. `main` always goes first, even when it is not in the list. */
+export function customPreset(layers: readonly string[]): ArchitecturePreset {
+  const names = ['main', ...layers.filter((layer) => layer !== 'main')];
+  const wrong = names.find((layer) => !LAYER_NAME.test(layer));
+  if (wrong !== undefined) {
+    throw new Error(`Назва шару «${wrong}»: дозволено малі латинські літери, цифри й дефіс`);
+  }
+  if (new Set(names).size !== names.length) throw new Error('Назви шарів повторюються');
+  if (names.length < 2) throw new Error('Потрібен хоча б один шар, крім main');
+  if (names.length > MAX_LAYERS) throw new Error(`Забагато шарів, найбільше ${MAX_LAYERS}`);
+  return layeredPreset(CUSTOM_PRESET, names, []);
+}
+
+/** Presets that architecture.yaml can name. `custom` is not here, because it needs layers. */
+export const presets: ReadonlyMap<string, ArchitecturePreset> = new Map(
+  [
+    fsdPreset,
+    layeredPreset(
+      'hexagonal',
+      ['main', 'adapters', 'ports', 'domain'],
+      ['adapters/http', 'adapters/postgres', 'ports/repository', 'domain/model'],
+    ),
+    layeredPreset(
+      'clean',
+      ['main', 'frameworks', 'interfaces', 'use-cases', 'entities'],
+      ['frameworks/web', 'frameworks/db', 'interfaces/controllers', 'entities/model'],
+    ),
+    layeredPreset(
+      'layered',
+      ['main', 'presentation', 'business', 'data'],
+      ['presentation/web', 'business/rules', 'data/db'],
+    ),
+  ].map((preset) => [preset.name, preset]),
+);
+
+/** A preset by its name; only the custom one needs layers. */
+export function findPreset(name: string, layers?: readonly string[] | null): ArchitecturePreset {
+  if (name === CUSTOM_PRESET) return customPreset(layers ?? []);
+  const preset = presets.get(name);
+  if (!preset) {
+    const known = [...presets.keys(), CUSTOM_PRESET].join(', ');
+    throw new Error(`немає набору «${name}», є: ${known}`);
+  }
+  return preset;
+}
 
 export interface Container {
   kind: 'layer' | 'slice' | 'segment';

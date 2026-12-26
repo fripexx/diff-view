@@ -4,7 +4,15 @@ export {
   presetConfig,
   type ArchitectureConfig,
 } from './config.js';
-export { fsdPreset, presets, type ArchitecturePreset } from './preset.js';
+export { emptyProject, formatPlan, parsePlan, starterOperations } from './design.js';
+export {
+  CUSTOM_PRESET,
+  customPreset,
+  findPreset,
+  fsdPreset,
+  presets,
+  type ArchitecturePreset,
+} from './preset.js';
 export { defaultCacheFolder, openRepository, type Branch, type Commit, type DiffLine } from './git.js';
 export {
   openReview,

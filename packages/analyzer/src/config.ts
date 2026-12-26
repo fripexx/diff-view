@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { severitySchema, type Rule, type RuleException } from '@archview/core';
-import { parseDocument } from 'yaml';
 import { z } from 'zod';
-import { fsdPreset, presets, type ArchitecturePreset } from './preset.js';
+import { CUSTOM_PRESET, findPreset, fsdPreset, type ArchitecturePreset } from './preset.js';
+import { parseYaml, yamlError } from './yaml.js';
 
 export const CONFIG_FILE = 'architecture.yaml';
 
@@ -18,6 +18,8 @@ const text = z.string().trim().min(1);
 
 const configSchema = z.strictObject({
   preset: text.optional(),
+  /** From the top one down; only for `preset: custom`. */
+  layers: z.array(text).nullish(),
   rules: z.record(z.string(), severitySchema).nullish(),
   exceptions: z
     .array(
@@ -29,32 +31,6 @@ const configSchema = z.strictObject({
     )
     .nullish(),
 });
-
-const TYPES: Record<string, string> = {
-  string: 'текст',
-  array: 'список',
-  object: 'набір полів',
-  record: 'набір полів',
-};
-
-function explain(issue: z.core.$ZodIssue): string {
-  switch (issue.code) {
-    case 'unrecognized_keys':
-      return `невідомі поля: ${issue.keys.join(', ')}`;
-    case 'invalid_value':
-      return `дозволено лише ${issue.values.join(', ')}`;
-    case 'invalid_type':
-      return issue.input === undefined
-        ? "обов'язкове поле"
-        : `очікується ${TYPES[issue.expected] ?? issue.expected}`;
-    case 'too_small':
-      return 'не може бути порожнім';
-    case 'custom':
-      return String(issue.params?.['message'] ?? issue.message);
-    default:
-      return issue.message;
-  }
-}
 
 export const presetConfig = (preset: ArchitecturePreset): ArchitectureConfig => ({
   preset,
@@ -69,25 +45,17 @@ const cleanPath = (path: string): string =>
 export function loadConfig(file: string): ArchitectureConfig {
   if (!existsSync(file)) return presetConfig(fsdPreset);
   const fail = (problems: string[]): never => {
-    throw new Error(`Помилки в ${basename(file)}:\n${problems.map((item) => `  ${item}`).join('\n')}`);
+    throw yamlError(basename(file), problems);
   };
-
-  const document = parseDocument(readFileSync(file, 'utf8'));
-  if (document.errors.length > 0) {
-    fail(document.errors.map((error) => error.message.split('\n')[0] ?? error.message));
+  const data = parseYaml(basename(file), readFileSync(file, 'utf8'), configSchema);
+  const { preset: name = fsdPreset.name, layers, rules, exceptions } = data;
+  if (layers && name !== CUSTOM_PRESET) fail([`layers: лише для preset: ${CUSTOM_PRESET}`]);
+  let preset: ArchitecturePreset;
+  try {
+    preset = findPreset(name, layers);
+  } catch (error) {
+    return fail([`preset: ${(error as Error).message}`]);
   }
-  const parsed = configSchema.safeParse(document.toJS() ?? {}, { reportInput: true });
-  if (!parsed.success) {
-    return fail(
-      parsed.error.issues.map((issue) =>
-        [issue.path.join('.'), explain(issue)].filter(Boolean).join(': '),
-      ),
-    );
-  }
-
-  const { preset: name = fsdPreset.name, rules, exceptions } = parsed.data;
-  const preset = presets.get(name);
-  if (!preset) return fail([`preset: немає набору «${name}», є: ${[...presets.keys()].join(', ')}`]);
 
   const known = preset.rules.map((rule) => rule.id);
   const unknown = (path: string, id: string): string[] =>
