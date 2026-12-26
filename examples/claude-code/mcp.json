@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "archview": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "/шлях/до/diff-view/packages/server/bin/archview.js",
+        "mcp",
+        "/шлях/до/проєкту"
+      ]
+    }
+  }
+}

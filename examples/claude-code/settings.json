@@ -1,0 +1,21 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "/шлях/до/diff-view/packages/server/bin/archview.js",
+              "hook",
+              "/шлях/до/проєкту"
+            ],
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
