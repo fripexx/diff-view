@@ -16,9 +16,11 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
-import { applicationScheme, type Project } from '@/entities/review';
+import { applicationScheme, commitTimeline, type Project } from '@/entities/review';
 import { explore, useExplore, type ExploreState } from '@/features/explore';
+import { useReview } from '@/features/open-review';
 import { classNames } from '@/shared/lib';
+import { linearTimeline } from '@/shared/scene';
 import {
   arrangeScheme,
   lookAtScheme,
@@ -28,6 +30,7 @@ import {
   type Box,
   type SchemeModel,
   type SchemePlaces,
+  type SchemeState,
 } from '@/shared/scheme';
 import { Icon } from '@/shared/ui';
 import { nodeTypes, type SchemeNode } from './Items';
@@ -57,7 +60,12 @@ const isCalm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').mat
 const labelOf = (project: Project, id: string): string =>
   project.modules.get(id)?.short ?? project.elements.get(id)?.short ?? id;
 
-function toState(state: ExploreState, model: SchemeModel, project: Project, hovered: string | null) {
+function toState(
+  state: ExploreState,
+  model: SchemeModel,
+  project: Project,
+  rest: Pick<SchemeState, 'hovered' | 'timeline'>,
+): SchemeState {
   const query = state.query.trim().toLowerCase();
   const ids = model.columns.flatMap(({ items }) =>
     items.flatMap((item) => [item.id, ...(item.rows ?? []).map((row) => row.id)]),
@@ -65,7 +73,8 @@ function toState(state: ExploreState, model: SchemeModel, project: Project, hove
   const here = state.place.kind === 'module' ? state.place.id : null;
   return {
     selected: query === '' ? (state.selected ?? here) : null,
-    hovered,
+    ...rest,
+    time: state.mode === 'design' ? 1 : state.time,
     found:
       query === ''
         ? null
@@ -136,6 +145,7 @@ interface Size {
 /** Shown only while a part of the scheme is out of sight. */
 function SmallMap({ places, stage }: { places: SchemePlaces; stage: Size }) {
   const { x, y, zoom } = useViewport();
+  const isDiff = useExplore((state) => state.lens === 'diff');
   const isWhole =
     x >= 0 &&
     y >= HEAD &&
@@ -148,7 +158,11 @@ function SmallMap({ places, stage }: { places: SchemePlaces; stage: Size }) {
       className="mini"
       width={MINIMAP_WIDTH}
       height={Math.round(height)}
-      nodeColor={(node) => (node.type === 'frame' ? 'var(--line)' : 'var(--ghost)')}
+      nodeColor={(node: SchemeNode) => {
+        const { status } = node.type === 'row' ? node.data.row : node.data.item;
+        if (isDiff && status !== null && node.type !== 'frame') return `var(--${status})`;
+        return node.type === 'frame' ? 'var(--line)' : 'var(--ghost)';
+      }}
       nodeBorderRadius={12}
       maskColor="color-mix(in srgb, var(--panel) 65%, transparent)"
       maskStrokeColor="var(--hand)"
@@ -174,7 +188,12 @@ function useSize(): [ref: (element: HTMLElement | null) => (() => void) | undefi
 }
 
 /** Keeps what the cards and lines show in step with the state of the screen. */
-function useSchemeLook(project: Project, model: SchemeModel, places: SchemePlaces) {
+function useSchemeLook(
+  project: Project,
+  model: SchemeModel,
+  places: SchemePlaces,
+  timeline: SchemeState['timeline'],
+) {
   const hovered = useRef<string | null>(null);
   const routes = useMemo(
     () =>
@@ -188,10 +207,12 @@ function useSchemeLook(project: Project, model: SchemeModel, places: SchemePlace
     [model, places],
   );
   const update = useCallback(() => {
-    const state = toState(useExplore.getState(), model, project, hovered.current);
+    const state = toState(useExplore.getState(), model, project, {
+      ...{ hovered: hovered.current, timeline },
+    });
     const look = lookAtScheme(model, state);
     useLook.setState({ ...look, labels: placeLabels(model.links, look, routes, state) });
-  }, [model, project, routes]);
+  }, [model, project, routes, timeline]);
   useLayoutEffect(update, [update]);
   useEffect(() => useExplore.subscribe(update), [update]);
   const hover = useCallback(
@@ -293,13 +314,23 @@ function Scheme({ project }: { project: Project }) {
   const entering = useExplore((state) => state.entering);
   const isDesign = useExplore((state) => state.mode === 'design');
 
-  const model = useMemo(() => applicationScheme(project), [project]);
+  const steps = useReview((state) => state.steps);
+
+  const level = useMemo(() => applicationScheme(project), [project]);
+  const model = level.scheme;
+  const timeline = useMemo(
+    () =>
+      isDesign || steps === null || steps.length === 0
+        ? linearTimeline
+        : commitTimeline(project, level, steps),
+    [project, level, steps, isDesign],
+  );
   const arranged = useMemo(() => arrangeScheme(model), [model]);
   const places = useMemo(
     () => placeScheme(arranged, { cards, columns, descriptions }),
     [arranged, cards, columns, descriptions],
   );
-  const { routes, hover } = useSchemeLook(project, model, places);
+  const { routes, hover } = useSchemeLook(project, model, places, timeline);
   const nodes = useMemo(() => toNodes(places), [places]);
   const edges = useMemo(
     () =>
@@ -335,7 +366,8 @@ function Scheme({ project }: { project: Project }) {
     if (entering !== null) explore.goTo({ kind: 'module', id: entering });
   }, [entering]);
 
-  const pick: NodeMouseHandler<SchemeNode> = (_, { id }) => {
+  const pick: NodeMouseHandler<SchemeNode> = (_, node) => {
+    const id = level.ghosts.get(node.id) ?? node.id;
     const state = useExplore.getState();
     explore.select(id === state.selected && state.file === null ? null : id);
   };

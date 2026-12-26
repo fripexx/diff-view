@@ -29,8 +29,11 @@ const KEYS = [
 ] as const;
 
 const LINES = [
-  ['var(--ink-soft)', 'імпорт'],
-  ['var(--violation)', 'порушення'],
+  ['var(--ink-soft)', 'імпорт', ''],
+  ['var(--added)', 'новий', ''],
+  ['var(--removed)', 'прибраний', 'da'],
+  ['var(--moved)', 'переміщення', 'da'],
+  ['var(--violation)', 'порушення', ''],
 ] as const;
 
 function SchemeLegend() {
@@ -55,10 +58,14 @@ function SchemeLegend() {
           <b>Опис</b> узято з першого абзацу README.md модуля. Курсивом написано там, де README
           немає.
         </p>
+        <p>
+          <b>Смужка ліворуч</b> показує, що зробила гілка: зелена нове, жовта змінене, синя
+          переміщене. Прибране обведено пунктиром, а червона рамка означає порушення.
+        </p>
         <div className="keys">
-          {LINES.map(([color, title]) => (
+          {LINES.map(([color, title, style]) => (
             <span className="ln" key={title} style={{ '--e': color } as CSSProperties}>
-              <i />
+              <i className={style} />
               {title}
             </span>
           ))}

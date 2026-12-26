@@ -1,23 +1,38 @@
 import type { Route } from './layout';
-import type { SchemeLink, SchemeModel, SchemeState } from './types';
+import type { SchemeItem, SchemeLink, SchemeModel, SchemeRow, SchemeState } from './types';
+import type { Status } from '@/shared/scene';
 
 export interface ItemLook {
   isLit: boolean;
   isSelected: boolean;
   isShown: boolean;
+  /** Uses something that it must not use. */
+  isBad: boolean;
+  /** What has happened to it by now; `was` is the old place of a moved item. */
+  mark: Status | 'was' | null;
+  /** The mark also has a sign and tells about the change in words. */
+  isTold: boolean;
 }
+
+export type LinkTone = 'added' | 'removed' | 'moved' | 'bad';
 
 export interface LinkLook {
   isShown: boolean;
   /** Belongs to what is selected or is under the pointer. */
   isOn: boolean;
   isDim: boolean;
+  /** Null for a usual link. */
+  tone: LinkTone | null;
 }
 
 export interface SchemeLook {
   items: ReadonlyMap<string, ItemLook>;
   links: ReadonlyMap<string, LinkLook>;
 }
+
+/** Shares of the way from base to head: when something has come, and when it has settled. */
+const COME = 0.3;
+const SETTLED = 0.8;
 
 /** Frames with their rows, and rows with their frames. */
 function indexRows({ columns }: SchemeModel) {
@@ -31,45 +46,80 @@ function indexRows({ columns }: SchemeModel) {
   return { rows, frame };
 }
 
-/** Decides what is bright and which lines are drawn. */
+type Entry = Pick<SchemeItem | SchemeRow, 'id' | 'status' | 'ghost'>;
+
+/** Decides what is bright, what is marked and which lines are drawn. */
 export function lookAtScheme(model: SchemeModel, state: SchemeState): SchemeLook {
   const { rows, frame } = indexRows(model);
+  const { time, timeline, lens } = state;
+  const isDiff = lens === 'diff';
+  const entries = new Map<string, Entry>(
+    model.columns.flatMap(({ items }) =>
+      items.flatMap((item) => [item, ...(item.rows ?? [])].map((one) => [one.id, one] as const)),
+    ),
+  );
   const group = (id: string | null): ReadonlySet<string> =>
     new Set(id === null ? [] : [id, ...(rows.get(id) ?? [])]);
-  const known = new Set(
-    model.columns.flatMap(({ items }) => items.flatMap(({ id }) => [id, ...(rows.get(id) ?? [])])),
-  );
-  const selected = group(state.selected !== null && known.has(state.selected) ? state.selected : null);
+  const selected = group(entries.has(state.selected ?? '') ? state.selected : null);
   const hovered = group(state.hovered);
   const touches = (ids: ReadonlySet<string>, { from, to }: SchemeLink): boolean =>
     ids.has(from) || ids.has(to);
 
+  // What is there at this moment. Removed things stay, but new ones have to come first.
+  const come = new Map(
+    [...entries.values()].map((entry) => [entry.id, timeline.block(entry, time) > COME]),
+  );
+  const isPresent = ({ id, status, ghost }: Entry): boolean =>
+    ghost || status === 'added' || status === 'moved' ? come.get(id) === true : true;
+  const kept = state.onlyChanged ? changedOnly(model, entries) : null;
+  const present = new Set(
+    [...entries.values()]
+      .filter((entry) => isPresent(entry) && (kept === null || kept.has(entry.id)))
+      .map(({ id }) => id),
+  );
+  const progress = new Map(model.links.map((link) => [link.id, timeline.link(link, time)]));
+  const isBorn = ({ id, status, move }: SchemeLink): boolean =>
+    status === 'added' || move ? (progress.get(id) ?? 1) > COME : true;
+  const current = model.links.filter((link) => isBorn(link));
+
   const near = new Set(selected);
   if (selected.size > 0) {
-    for (const link of model.links) if (touches(selected, link)) near.add(link.from).add(link.to);
+    for (const link of current) if (touches(selected, link)) near.add(link.from).add(link.to);
   }
-  const troubled = new Set(
-    model.links.filter((link) => link.bad).flatMap(({ from, to }) => [from, to]),
-  );
+  const bad = current.filter((link) => link.bad);
+  const troubled = new Set(bad.flatMap(({ from, to }) => [from, to]));
+  const guilty = new Set(time > SETTLED ? bad.map(({ from }) => from) : []);
   const isLit = (id: string, column: string): boolean => {
     if (selected.size > 0) return near.has(id);
     if (state.found) return state.found.has(id);
     if (state.column !== null) return state.column === column;
-    return state.lens !== 'rules' || troubled.has(id);
+    return isDiff || troubled.has(id);
+  };
+  const markOf = ({ id, status, ghost }: Entry): ItemLook['mark'] => {
+    if (come.get(id) !== true || !(isDiff || ghost || status === 'removed')) return null;
+    return ghost ? 'was' : status;
   };
 
   const items = new Map<string, ItemLook>();
   for (const column of model.columns) {
-    for (const { id, rows: own } of column.items) {
-      const look = (one: string): ItemLook => ({
-        isLit: isLit(one, column.id),
-        isSelected: one === state.selected,
-        isShown: true,
+    for (const item of column.items) {
+      const look = (entry: Entry): ItemLook => {
+        const mark = markOf(entry);
+        return {
+          ...{ mark, isTold: isDiff && mark !== null, isLit: isLit(entry.id, column.id) },
+          isSelected: entry.id === state.selected,
+          isBad: guilty.has(entry.id),
+          isShown: present.has(entry.id),
+        };
+      };
+      const own = (item.rows ?? []).map((row) => [row.id, look(row)] as const);
+      for (const [id, one] of own) items.set(id, one);
+      const mine = look(item);
+      items.set(item.id, {
+        ...mine,
+        isLit: mine.isLit || own.some(([, one]) => one.isLit),
+        isShown: mine.isShown || own.some(([, one]) => one.isShown),
       });
-      for (const row of own ?? []) items.set(row.id, look(row.id));
-      const isAnyRowLit = own?.some((row) => items.get(row.id)?.isLit) ?? false;
-      const mine = look(id);
-      items.set(id, { ...mine, isLit: mine.isLit || isAnyRowLit });
     }
   }
   // The frame of a row that is lit stays readable, but the other rows do not light up with it.
@@ -80,19 +130,49 @@ export function lookAtScheme(model: SchemeModel, state: SchemeState): SchemeLook
 
   const links = new Map<string, LinkLook>();
   for (const link of model.links) {
+    const { id, status } = link;
+    let tone: LinkTone | null = null;
+    if (link.bad) tone = 'bad';
+    else if (!isDiff) tone = null;
+    else if (link.move) tone = 'moved';
+    else if (status === 'added' || (progress.get(id) ?? 1) > COME) tone = status;
     const isOn = touches(selected, link) || touches(hovered, link);
     const isUsual = state.allLinks || (state.plainLinks && !link.quiet);
     const ends = [items.get(link.from), items.get(link.to)];
-    const isDim =
-      selected.size > 0 || hovered.size > 0 ? !isOn : !ends.every((end) => end?.isLit === true);
-    links.set(link.id, { isShown: link.bad || isOn || isUsual, isOn, isDim });
+    let isDim = !ends.every((end) => end?.isLit === true);
+    if (selected.size > 0) isDim = !isOn;
+    else if (hovered.size > 0) isDim = !isOn && tone === null;
+    links.set(id, {
+      ...{ isOn, isDim, tone },
+      isShown:
+        isBorn(link) &&
+        ends.every((end) => end?.isShown === true) &&
+        (tone !== null || isOn || (isUsual && !link.move)),
+    });
   }
   return { items, links };
+}
+
+/** What the branch touches, together with its neighbours. */
+function changedOnly({ links }: SchemeModel, entries: ReadonlyMap<string, Entry>): Set<string> {
+  const isChanged = (id: string): boolean => {
+    const entry = entries.get(id);
+    return entry !== undefined && entry.status !== null && !entry.ghost;
+  };
+  const result = new Set(
+    [...entries.values()].filter(({ status }) => status !== null).map(({ id }) => id),
+  );
+  for (const { from, to } of links) {
+    if (isChanged(from)) result.add(to);
+    if (isChanged(to)) result.add(from);
+  }
+  return result;
 }
 
 export interface LinkLabel {
   id: string;
   text: string;
+  tone: LinkTone | null;
   x: number;
   y: number;
 }
@@ -109,11 +189,11 @@ export function placeLabels(
   const wanted = links.flatMap((link): LinkLabel[] => {
     const look = looks.get(link.id);
     const route = routes.get(link.id);
-    if (!route || !look?.isShown || look.isDim || !(look.isOn || link.bad)) return [];
+    if (!route || !look?.isShown || look.isDim || !(look.isOn || look.tone !== null)) return [];
     // Many lines may come to one place, but there each of them is seen best at its start.
     const isTarget = link.to === (selected ?? hovered);
     const { x, y } = route.labels[isTarget ? 'start' : 'end'];
-    return [{ id: link.id, text: textOf(link), x, y: y + 4 }];
+    return [{ id: link.id, text: textOf(link, look), tone: look.tone, x, y: y + 4 }];
   });
   wanted.sort((a, b) => a.y - b.y);
   const placed: LinkLabel[] = [];
@@ -128,5 +208,10 @@ export function placeLabels(
   return placed;
 }
 
-const textOf = ({ name, imports, bad }: SchemeLink): string =>
-  bad ? 'порушення' : `${name === '' ? '' : `${name} · `}${imports}`;
+function textOf({ name, imports, cycle }: SchemeLink, { tone }: LinkLook): string {
+  if (tone === 'bad') return cycle ? 'цикл' : 'порушення';
+  if (tone === 'moved') return 'переміщено';
+  if (tone === 'removed') return 'прибрано';
+  const what = name === '' && tone === 'added' ? 'новий' : name;
+  return what === '' ? String(imports) : `${what} · ${imports}`;
+}

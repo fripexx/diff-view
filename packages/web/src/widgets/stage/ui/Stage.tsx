@@ -40,11 +40,6 @@ export function Stage({ project, isLoading, error }: StageProps) {
             {error ?? 'Порівнюю гілки…'}
           </div>
         )}
-        {isScheme && !isDesign && project !== null && !isLoading && error === null && (
-          <div id="hint" role="status">
-            Зміни гілки на схемі ще не позначені. Їх видно у 3D і на панелі.
-          </div>
-        )}
         {isDesign && <LinkHint />}
       </div>
       {!isDesign && <TimeBar />}

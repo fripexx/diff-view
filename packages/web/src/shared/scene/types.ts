@@ -63,9 +63,9 @@ export interface SceneModel {
 /** State between base (time 0) and head (time 1). */
 export interface Timeline {
   /** 0: as in base, 1: as in head. */
-  block: (block: SceneBlock, time: number) => number;
+  block: (block: Pick<SceneBlock, 'id' | 'status' | 'ghost'>, time: number) => number;
   slab: (slab: SceneSlab, block: SceneBlock, time: number) => { lines: number; change: number };
-  link: (link: SceneLink, time: number) => number;
+  link: (link: Pick<SceneLink, 'id' | 'to' | 'status' | 'move'>, time: number) => number;
 }
 
 export type ViewAngle = 'flat' | 'normal' | 'front' | 'top';

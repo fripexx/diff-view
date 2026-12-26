@@ -8,6 +8,7 @@ import { createReviews } from '../../server/src/http/reviews.js';
 import { createApp } from '../../server/src/http/app.js';
 import { applicationLevel, moduleLevel, type Level } from '@/entities/review/model/levels';
 import { buildProject, usersOf, type Project } from '@/entities/review/model/project';
+import type { SchemeItem } from '@/shared/scheme';
 import { applicationScheme } from '@/entities/review/model/scheme';
 import { commitTimeline } from '@/entities/review/model/timeline';
 
@@ -219,31 +220,62 @@ describe('draft', () => {
 });
 
 describe('scheme', () => {
-  it('has every module and every element of head', () => {
-    const { head } = data.review.diff;
-    const items = applicationScheme(project).columns.flatMap((column) => column.items);
-    const present = [...project.modules.values()].filter(({ status }) => status !== 'removed');
-    expect(items.map(({ id }) => id).sort()).toEqual(present.map(({ id }) => id).sort());
-    const rows = items.flatMap(({ rows: own }) => own ?? []);
-    expect(rows.map(({ id }) => id).sort()).toEqual(head.elements.map(({ id }) => id).sort());
+  const rowsOf = (items: SchemeItem[]) => items.flatMap(({ rows }) => rows ?? []);
+
+  it('shows the same changes as the tree', () => {
+    const { scheme, ghosts } = applicationScheme(project);
+    const items = scheme.columns.flatMap((column) => column.items);
+    const statuses = (all: { id: string; status: unknown }[]): string[] =>
+      all.map(({ id, status }) => `${id} ${status}`).sort();
+    expect(statuses(items)).toEqual(statuses(level.scene.blocks));
+    expect([...ghosts]).toEqual([...level.ghosts]);
+    const moves = (links: { move: boolean; id: string }[]): string[] =>
+      links.filter((link) => link.move).map(({ id }) => id);
+    expect(moves(scheme.links)).toEqual(moves(level.scene.links));
+  });
+
+  it('has every element of head and every one that is gone', () => {
+    const { head, elements } = data.review.diff;
+    const rows = rowsOf(applicationScheme(project).scheme.columns.flatMap(({ items }) => items));
+    const ids = (status: 'present' | 'removed'): string[] =>
+      rows.filter((row) => (row.status === 'removed') === (status === 'removed')).map(({ id }) => id);
+    expect(ids('present').sort()).toEqual(head.elements.map(({ id }) => id).sort());
+    expect(ids('removed')).toEqual(
+      elements.filter(({ status }) => status === 'removed').map(({ id }) => id),
+    );
   });
 
   it('leads links to elements instead of folders of the shared layer', () => {
-    const { head } = data.review.diff;
-    const { links, columns } = applicationScheme(project);
-    const known = new Set(
-      columns.flatMap(({ items }) =>
-        items.flatMap(({ id, rows }) => [id, ...(rows ?? []).map((row) => row.id)]),
-      ),
-    );
+    const { head, elementLinks } = data.review.diff;
+    const { links, columns } = applicationScheme(project).scheme;
+    const items = columns.flatMap((column) => column.items);
+    const known = new Set([...items, ...rowsOf(items)].map(({ id }) => id));
     expect(links.filter(({ from, to }) => !known.has(from) || !known.has(to))).toEqual([]);
+
     const folders = new Set(head.elements.map(({ parent }) => parent));
-    const plain = links.filter((link) => !link.quiet);
-    const expected = head.rollups.modules.filter(
-      ({ from, to }) => !folders.has(from) && !folders.has(to),
-    );
-    expect(plain).toHaveLength(expected.length);
-    expect(links.length - plain.length).toBeGreaterThanOrEqual(head.elementLinks.length);
+    const isPlain = ({ from, to }: { from: string; to: string }): boolean =>
+      !folders.has(from) && !folders.has(to);
+    const plain = links.filter((link) => !link.quiet && !link.move && link.status !== 'removed');
+    expect(plain).toHaveLength(head.rollups.modules.filter(isPlain).length);
+    const added = links.filter((link) => link.quiet && link.status === 'added').map(({ id }) => id);
+    const expected = elementLinks
+      .filter(({ status }) => status === 'added')
+      .map(({ from, to }) => `${from}\n${to}`);
+    expect(expected.length).toBeGreaterThan(0);
+    expect(added).toEqual(expect.arrayContaining(expected));
+  });
+
+  it('plays the commits: elements and their links come when they are written', () => {
+    const { sources, ghosts, scheme } = applicationScheme(project);
+    const timeline = commitTimeline(project, { sources, ghosts }, steps);
+    for (const entry of scheme.columns.flatMap(({ items }) => [...items, ...rowsOf(items)])) {
+      expect(timeline.block(entry, 1), entry.id).toBe(1);
+      if (entry.status !== null) expect(timeline.block(entry, 0), entry.id).toBe(0);
+    }
+    for (const link of scheme.links) {
+      expect(timeline.link(link, 1), link.id).toBe(1);
+      if (link.status !== null || link.move) expect(timeline.link(link, 0), link.id).toBe(0);
+    }
   });
 
   it('counts the modules that use an element', () => {

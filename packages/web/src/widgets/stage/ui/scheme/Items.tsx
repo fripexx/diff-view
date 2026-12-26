@@ -1,8 +1,9 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { memo, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { STATUS_WORDS, StatusMark } from '@/entities/review';
 import { classNames, plural } from '@/shared/lib';
-import type { SchemeItem, SchemeRow } from '@/shared/scheme';
+import type { ItemLook, SchemeItem, SchemeRow } from '@/shared/scheme';
 import { Icon } from '@/shared/ui';
 import { useLook } from './look';
 
@@ -10,12 +11,28 @@ export type ItemNode = Node<{ item: SchemeItem }, 'card' | 'frame'>;
 export type RowNode = Node<{ row: SchemeRow; isLast: boolean }, 'row'>;
 export type SchemeNode = ItemNode | RowNode;
 
-function useClass(id: string): string {
+function useItem(id: string): { className: string; look: ItemLook | undefined } {
   const look = useLook(useShallow((state) => state.items.get(id)));
-  return classNames(
-    look?.isSelected && 'sel',
+  const className = classNames(
+    look?.mark,
+    look?.isSelected ? 'sel' : look?.isBad && 'bad',
     look && !look.isLit && 'dim',
     look && !look.isShown && 'off',
+  );
+  return { className, look };
+}
+
+/** The same sign as in the lists of the panel. */
+function Mark({ look }: { look: ItemLook | undefined }) {
+  const status = look?.mark === 'was' ? 'moved' : look?.mark;
+  return (
+    <span className="mk">
+      {look?.isTold === true && status != null && (
+        <span title={STATUS_WORDS[status]}>
+          <StatusMark status={status} />
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -42,18 +59,19 @@ function About({ item: { description } }: { item: SchemeItem }) {
 }
 
 const Card = memo(function Card({ data: { item } }: NodeProps<ItemNode>) {
+  const { className, look } = useItem(item.id);
   return (
     <>
-      <div className={`cd ${useClass(item.id)}`} style={colorOf(item)} title={item.title}>
+      <div className={`cd ${className}`} style={colorOf(item)} title={item.title}>
         <span className="ic">
           <Icon name={item.icon} />
         </span>
         <b>{breakable(item.label)}</b>
-        <span className="mk" />
+        <Mark look={look} />
         <About item={item} />
         <span className="ft">
           <span>{item.description.source}</span>
-          <span className="vl">{item.figure}</span>
+          <span className="vl">{look?.isTold && look.mark !== 'moved' ? item.change : item.figure}</span>
         </span>
       </div>
       <Ends />
@@ -62,10 +80,11 @@ const Card = memo(function Card({ data: { item } }: NodeProps<ItemNode>) {
 });
 
 const Frame = memo(function Frame({ data: { item } }: NodeProps<ItemNode>) {
-  const count = item.rows?.length ?? 0;
+  const { className, look } = useItem(item.id);
+  const count = item.rows?.filter(({ status }) => status !== 'removed').length ?? 0;
   return (
     <>
-      <div className={`gr ${useClass(item.id)}`} style={colorOf(item)} title={item.title}>
+      <div className={`gr ${className}`} style={colorOf(item)} title={item.title}>
         <span className="ic">
           <Icon name={item.icon} />
         </span>
@@ -73,7 +92,7 @@ const Frame = memo(function Frame({ data: { item } }: NodeProps<ItemNode>) {
           {item.label}
           <small>{plural(count, 'елемент', 'елементи', 'елементів')}</small>
         </b>
-        <span className="mk" />
+        <Mark look={look} />
         <About item={item} />
       </div>
       <Ends />
@@ -82,14 +101,15 @@ const Frame = memo(function Frame({ data: { item } }: NodeProps<ItemNode>) {
 });
 
 const Row = memo(function Row({ data: { row, isLast } }: NodeProps<RowNode>) {
+  const { className, look } = useItem(row.id);
   return (
     <>
-      <div className={`cd rw ${isLast ? 'end ' : ''}${useClass(row.id)}`} title={row.title}>
+      <div className={`cd rw ${isLast ? 'end ' : ''}${className}`} title={row.title}>
         <span className="fi">
           <Icon name={row.icon} className={row.icon === 'file' ? 'i-' : 'dir'} />
         </span>
         <b>{row.label}</b>
-        <span className="mk" />
+        <Mark look={look} />
         <span className="vl">{row.figure}</span>
       </div>
       <Ends />

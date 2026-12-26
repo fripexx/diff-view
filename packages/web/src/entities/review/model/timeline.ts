@@ -16,15 +16,21 @@ export function stepAt(time: number, count: number): { index: number; share: num
  * Plays the commits of a branch. Sizes at every commit are measured; only the way from one
  * commit to the next is drawn in between.
  */
-export function commitTimeline(project: Project, level: Level, steps: Steps): Timeline {
+export function commitTimeline(
+  project: Project,
+  level: Pick<Level, 'sources' | 'ghosts'>,
+  steps: Steps,
+): Timeline {
   // Links of a collapsed layer are listed by its segments.
+  const placeOf = (id: string): string =>
+    project.elements.has(id) ? id : (project.moduleOf(id) ?? id);
   const links = steps.map((step) => {
     const result = new Map<string, string>();
     for (const [id, status] of Object.entries(step.links)) {
       const [from = '', to = ''] = id.split('\n');
       const isFile = from.startsWith('file:') && to.startsWith('file:');
       result.set(
-        isFile ? id : `${project.moduleOf(from) ?? from}\n${project.moduleOf(to) ?? to}`,
+        isFile ? id : `${placeOf(from)}\n${placeOf(to)}`,
         status,
       );
     }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { linearTimeline } from '@/shared/scene';
 import {
   arrangeScheme,
   lookAtScheme,
@@ -14,16 +15,16 @@ import {
 } from '@/shared/scheme';
 
 const item = (id: string, rows: string[] | null = null): SchemeItem => ({
-  ...{ id, label: id, title: id, icon: 'file', color: 'app', figure: '', status: null },
+  ...{ id, label: id, title: id, icon: 'file', color: 'app', figure: '', change: '', status: null, ghost: false },
   description: { text: '', isGuess: false, source: '' },
   rows:
     rows?.map((row) => ({
-      ...{ id: `${id}/${row}`, label: row, title: row, icon: 'file', figure: '', status: null },
+      ...{ id: `${id}/${row}`, label: row, title: row, icon: 'file' as const, figure: '', status: null, ghost: false as const },
     })) ?? null,
 });
 const link = (from: string, to: string, change: Partial<SchemeLink> = {}): SchemeLink => ({
   ...{ id: `${from}>${to}`, from, to, imports: 1, name: '', status: null, bad: false },
-  quiet: to.includes('/'),
+  ...{ quiet: to.includes('/'), cycle: false, move: false },
   ...change,
 });
 const column = (id: string, items: SchemeItem[]) => ({
@@ -129,6 +130,7 @@ describe('look of the scheme', () => {
   const usual: SchemeState = {
     ...{ selected: null, hovered: null, found: null, column: null, lens: 'diff' },
     ...{ allLinks: false, plainLinks: true, onlyChanged: false },
+    ...{ time: 1, timeline: linearTimeline },
   };
   const shown = (state: Partial<SchemeState>): string[] =>
     [...lookAtScheme(model, { ...usual, ...state }).links]
@@ -162,5 +164,35 @@ describe('look of the scheme', () => {
     const state = { ...usual, selected: 'p0' };
     const labels = placeLabels(model.links, lookAtScheme(model, state), routes, state);
     expect(labels.map(({ text }) => text).sort()).toEqual(['1', 'e1 · 1']);
+  });
+
+  it('marks what the branch has done, step by step', () => {
+    const review: SchemeModel = {
+      columns: [
+        column('a', [{ ...item('new'), status: 'added' }, { ...item('gone'), status: 'removed' }]),
+        column('b', [{ ...item('ghost'), status: 'moved', ghost: true }, item('ui', ['Button'])]),
+      ],
+      links: [
+        link('new', 'ui/Button', { status: 'added', name: 'Button', imports: 2 }),
+        link('gone', 'ui/Button', { status: 'removed' }),
+        link('ghost', 'new', { move: true }),
+      ],
+    };
+    const at = (time: number, change: Partial<SchemeState> = {}) => {
+      const { items, links } = lookAtScheme(review, { ...usual, plainLinks: false, time, ...change });
+      return {
+        marks: [...items].flatMap(([id, look]) => (look.isShown && look.mark ? [`${id} ${look.mark}`] : [])),
+        links: [...links.values()].filter((look) => look.isShown).map((look) => look.tone),
+      };
+    };
+    expect(at(0)).toEqual({ marks: [], links: [] });
+    // New links into the shared layer are visible without any selection.
+    expect(at(1).links).toEqual(['added', 'removed', 'moved']);
+    expect(at(1).marks).toEqual(['new added', 'gone removed', 'ghost was']);
+    expect(at(1, { lens: 'rules' }).links).toEqual([]);
+    const { items } = lookAtScheme(review, { ...usual, onlyChanged: true });
+    expect([...items].filter(([, look]) => !look.isShown)).toEqual([]);
+    const { items: kept } = lookAtScheme(model, { ...usual, onlyChanged: true });
+    expect([...kept.values()].some((look) => look.isShown)).toBe(false);
   });
 });

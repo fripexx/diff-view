@@ -190,10 +190,15 @@ export function openReview(path: string, options: ReviewOptions = {}) {
         commit: sha,
         subject,
         nodes: Object.fromEntries(
-          diff.nodes.map(({ id, status, after: now }) => [id, { status, loc: now?.loc ?? 0 }]),
+          [...diff.nodes, ...diff.elements].map(({ id, status, after: now }) => [
+            id,
+            { status, loc: now?.loc ?? 0 },
+          ]),
         ),
         links: Object.fromEntries(
-          [...diff.edges.modules, ...diff.edges.files].map(({ from, to, status }) => [`${from}\n${to}`, status]),
+          [...diff.edges.modules, ...diff.edges.files, ...diff.elementLinks].map(
+            ({ from, to, status }) => [`${from}\n${to}`, status],
+          ),
         ),
       });
     }
