@@ -11,6 +11,19 @@ export interface SchemeText {
   source: string;
 }
 
+/** Lines of code in both versions. */
+export interface SchemeWeight {
+  before: number;
+  after: number;
+}
+
+/** Lines of code that are compared with each other; whoever is not here has nothing to compare. */
+export interface Weights {
+  lines: ReadonlyMap<string, number>;
+  /** Pixels of height for a square root of a line. */
+  step: number;
+}
+
 export interface SchemeRow {
   id: string;
   label: string;
@@ -18,6 +31,7 @@ export interface SchemeRow {
   icon: IconName;
   /** Small text on the right. */
   figure: string;
+  weight: SchemeWeight | null;
   status: Status | null;
   dead: Dead | null;
   ghost: false;
@@ -34,6 +48,8 @@ export interface SchemeItem {
   figure: string;
   /** What has happened to it, in place of the figure. */
   change: string;
+  /** Null for neighbours: their size would make everything else here look small. */
+  weight: SchemeWeight | null;
   status: Status | null;
   /** For a frame it sums up the rows. */
   dead: Dead | null;

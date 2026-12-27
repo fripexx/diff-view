@@ -38,7 +38,7 @@ export function showPending(project: Project): void {
 
 /** Changes how the screen looks. The draft and files are out of reach here. */
 export function applyView(wish: ScreenView): void {
-  const { view, links, highlight, direction, module, file, ...rest } = wish;
+  const { view, links, highlight, direction, weight, module, file, ...rest } = wish;
   // Dead ends exist only in review.
   const mode = highlight === 'dead-ends' ? 'review' : rest.mode;
   const isOtherMode = mode !== undefined && mode !== useExplore.getState().mode;
@@ -50,6 +50,9 @@ export function applyView(wish: ScreenView): void {
   if (view && parseView(view) !== useExplore.getState().view) explore.setView(parseView(view));
   if (direction && direction !== useExplore.getState().scheme.direction) {
     explore.setScheme({ direction });
+  }
+  if (weight && (weight === 'on') !== useExplore.getState().scheme.weight) {
+    explore.setScheme({ weight: weight === 'on' });
   }
   if (module === undefined && file === undefined) return;
 

@@ -75,7 +75,7 @@ const WAYS: Record<Direction, string> = {
 };
 
 function SchemeLegend() {
-  const direction = useExplore((state) => state.scheme.direction);
+  const { direction, weight } = useExplore((state) => state.scheme);
   const inRows = isInRows(direction);
   const lanes = inRows ? 'рядки' : 'стовпці';
   return (
@@ -105,6 +105,13 @@ function SchemeLegend() {
           <b>Опис</b> узято з першого абзацу README.md модуля. Курсивом написано там, де README
           немає.
         </p>
+        {weight && (
+          <p>
+            <b>Висота картки</b> показує кількість рядків коду. Картка вдвічі вища, коли коду
+            вчетверо більше. Елементи shared менші за картки вдвічі, а сусідні модулі всередині
+            модуля мають однакову висоту.
+          </p>
+        )}
         <p>
           <b>Смужка ліворуч</b> показує, що зробила гілка: зелена нове, жовта змінене, синя
           переміщене. Прибране обведено пунктиром, а червона рамка означає порушення.

@@ -19,10 +19,17 @@ export interface Look {
   lens: SceneState['lens'];
   /** Where links of the scheme go; null when the address does not say it. */
   direction: Direction | null;
+  /** Heights in the scheme show lines of code; null when the address does not say it. */
+  weight: boolean | null;
 }
 
 export const LENS_OF = { changes: 'diff', violations: 'rules', 'dead-ends': 'dead' } as const;
 const NAMES = { diff: null, rules: 'violations', dead: 'dead-ends' } as const;
+
+const SWITCH = new Map([
+  ['on', true],
+  ['off', false],
+]);
 
 export function readLook(search: string): Look {
   const params = new URLSearchParams(search);
@@ -34,11 +41,13 @@ export function readLook(search: string): Look {
     allLinks: params.get('links') === 'all',
     lens: lens === undefined || isHidden ? 'diff' : lens,
     direction: DIRECTIONS.find((name) => name === params.get('direction')) ?? null,
+    weight: SWITCH.get(params.get('weight') ?? '') ?? null,
   };
 }
 
 /** Usual values are left out. Everything else in the address stays. */
-export function writeLook(search: string, { view, allLinks, lens, direction }: Look): string {
+export function writeLook(search: string, look: Look): string {
+  const { view, allLinks, lens, direction, weight } = look;
   const params = new URLSearchParams(search);
   const put = (key: string, value: string | null): void => {
     if (value === null) params.delete(key);
@@ -48,6 +57,7 @@ export function writeLook(search: string, { view, allLinks, lens, direction }: L
   put('links', allLinks ? 'all' : null);
   put('highlight', NAMES[lens]);
   put('direction', direction === 'right' ? null : direction);
+  put('weight', weight ? 'on' : null);
   const text = params.toString();
   return text && `?${text}`;
 }

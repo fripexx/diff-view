@@ -69,12 +69,14 @@ export interface SchemeSettings {
   plainLinks: boolean;
   /** Where allowed links go. */
   direction: Direction;
+  /** Heights of cards show lines of code. */
+  weight: boolean;
 }
 
 const SCHEME_KEY = 'archview-scheme';
 const NORMAL_SCHEME: SchemeSettings = {
   ...{ cards: 1, columns: 1, descriptions: true, plainLinks: true },
-  direction: 'right',
+  ...{ direction: 'right', weight: false },
 };
 /** Closer cards would touch each other. */
 export const SCHEME_GAPS = { cards: { min: 1, max: 2 }, columns: { min: 0.9, max: 2 } };
@@ -95,6 +97,7 @@ function readScheme(): SchemeSettings {
         plainLinks: saved.plainLinks !== false,
         // It was not saved before there was a choice.
         direction: DIRECTIONS.find((name) => name === saved.direction) ?? 'right',
+        weight: saved.weight === true,
       };
     }
   } catch {
@@ -120,7 +123,7 @@ function readMode(): Mode {
   return new URLSearchParams(location.search).get('mode') === 'design' ? 'design' : 'review';
 }
 
-const { direction, ...look } = readLook(location.search);
+const { direction, weight, ...look } = readLook(location.search);
 
 export const useExplore = create<ExploreState>(() => ({
   mode: readMode(),
@@ -138,7 +141,7 @@ export const useExplore = create<ExploreState>(() => ({
   onlyChanged: false,
   angle: look.view === 'floors' ? 'flat' : 'normal',
   ...readGaps(),
-  scheme: { ...readScheme(), ...(direction && { direction }) },
+  scheme: { ...readScheme(), ...(direction && { direction }), ...(weight !== null && { weight }) },
   fitRequest: 0,
   time: 1,
   isPlaying: false,
@@ -152,7 +155,8 @@ const { setState: set, getState: get } = useExplore;
 /** Also after the Back button: the look belongs to the person, not to a step of the history. */
 export function keepLook(): void {
   const state = get();
-  const next = writeLook(location.search, { ...state, direction: state.scheme.direction });
+  const { direction, weight } = state.scheme;
+  const next = writeLook(location.search, { ...state, direction, weight });
   if (next === location.search) return;
   history.replaceState(null, '', `${location.pathname}${next}${location.hash}`);
 }
@@ -162,7 +166,8 @@ useExplore.subscribe((state, before) => {
     state.view !== view ||
     state.allLinks !== allLinks ||
     state.lens !== lens ||
-    state.scheme.direction !== scheme.direction;
+    state.scheme.direction !== scheme.direction ||
+    state.scheme.weight !== scheme.weight;
   if (isOther) keepLook();
 });
 

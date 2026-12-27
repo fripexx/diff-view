@@ -3,9 +3,9 @@ import { readLook, writeLook } from '@/features/explore/model/address';
 
 describe('address', () => {
   it('keeps the look and everything else', () => {
-    const look = { view: 'floors', allLinks: true, lens: 'rules', direction: 'up' } as const;
+    const look = { view: 'floors', allLinks: true, lens: 'rules', direction: 'up', weight: true } as const;
     const search = writeLook('?mode=design&base=main', look);
-    expect(search).toBe('?mode=design&base=main&view=floors&links=all&highlight=violations&direction=up');
+    expect(search).toBe('?mode=design&base=main&view=floors&links=all&highlight=violations&direction=up&weight=on');
     expect(readLook(search)).toEqual(look);
   });
 
@@ -17,7 +17,9 @@ describe('address', () => {
 
   it('leaves out usual values', () => {
     const usual = readLook('');
-    expect(usual).toEqual({ view: 'tree', allLinks: false, lens: 'diff', direction: null });
+    expect(usual).toEqual({ view: 'tree', allLinks: false, lens: 'diff', direction: null, weight: null });
+    expect(readLook('?weight=off').weight).toBe(false);
+    expect(writeLook('?weight=on', { ...usual, weight: false })).toBe('');
     expect(writeLook('?direction=up', { ...usual, direction: 'right' })).toBe('');
     expect(readLook('?direction=other').direction).toBeNull();
     expect(writeLook('?view=2d&links=all', usual)).toBe('');

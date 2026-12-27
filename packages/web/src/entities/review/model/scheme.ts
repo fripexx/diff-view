@@ -79,6 +79,9 @@ function toLink(link: ProjectLink | ElementLink, project: Project, quiet: boolea
   };
 }
 
+/** Lines of code, to be compared with others. */
+const weightOf = ({ before, after }: { before: number; after: number }) => ({ before, after });
+
 function describeItem(
   project: Project,
   module: ProjectModule,
@@ -89,6 +92,7 @@ function describeItem(
     description: describe(project, module, elements),
     figure: module.after > 0 ? inLines(module.after) : '',
     change: `${signed(module.after - module.before)} рядків`,
+    weight: weightOf(module),
     ...{ status: module.status, ghost: false, rows: null },
     dead: describeDead(
       project.dead.of(module.id),
@@ -116,12 +120,14 @@ export function applicationScheme(project: Project, { canAdd = false } = {}): Sc
       return {
         ...describeItem(project, module, { color, icon, elements }),
         rows: isFrame
-          ? elements.map(({ id, name, short, kind, status }) => {
+          ? elements.map((element) => {
+              const { id, name, short, kind, status } = element;
               const users = usersOf(project, id).length;
               return {
                 ...{ id, label: name, title: short, status, ghost: false as const },
                 icon: kind === 'folder' ? ('file-directory-fill' as const) : ('file' as const),
                 figure: users > 0 ? inModules(users) : status === 'removed' ? '' : 'ніхто',
+                weight: weightOf(element),
                 dead: describeDead(project.dead.of(id), 1, true),
               };
             })
@@ -265,7 +271,7 @@ export function insideScheme(project: Project, place: string): SchemeLevel {
     if (!element) {
       const all = [...elements.values()].filter((one) => one.module === id);
       const item = describeItem(project, module, { ...look, elements: all });
-      return { ...item, label: module.short, dead: item.dead && { ...item.dead, isCut: false } };
+      return { ...item, weight: null, label: module.short, dead: item.dead && { ...item.dead, isCut: false } };
     }
     const { description } = element;
     const users = usersOf(project, id).length;
@@ -280,6 +286,7 @@ export function insideScheme(project: Project, place: string): SchemeLevel {
           },
       figure: element.after > 0 ? inLines(element.after) : '',
       change: `${signed(element.after - element.before)} рядків`,
+      weight: null,
       ...{ status: element.status, ghost: false, rows: null },
       dead: describeDead(project.dead.of(id), 1, false),
     };
@@ -309,6 +316,7 @@ export function insideScheme(project: Project, place: string): SchemeLevel {
       },
       figure: file.after > 0 ? inLines(file.after) : '',
       change: `${signed(file.after - file.before)} рядків`,
+      weight: weightOf(file),
       ...{ status: file.status, ghost: false, rows: null },
       dead: describeDead(project.dead.of(file.id), 1, false),
     };

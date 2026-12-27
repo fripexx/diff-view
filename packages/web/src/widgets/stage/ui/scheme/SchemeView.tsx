@@ -34,6 +34,7 @@ import {
   isInRows,
   lookAtScheme,
   pickPerRow,
+  weigh,
   placeLabels,
   placeScheme,
   routeLink,
@@ -42,6 +43,7 @@ import {
   type SchemeColumn,
   type SchemeModel,
   type SchemePlaces,
+  type Weights,
   type SchemeState,
 } from '@/shared/scheme';
 import { Icon } from '@/shared/ui';
@@ -128,18 +130,24 @@ function toState(
   };
 }
 
-function toNodes({ boxes, columns }: SchemePlaces, canLink: boolean): SchemeNode[] {
+function toNodes(
+  { boxes, columns }: SchemePlaces,
+  canLink: boolean,
+  weights: Weights | null,
+): SchemeNode[] {
+  /** Null while weights are not shown, and 0 for whoever has none. */
+  const linesOf = (id: string): number | null => weights && (weights.lines.get(id) ?? 0);
   const common = (id: string) => {
     const { x, y, width, height } = boxes.get(id)!;
     return { id, position: { x, y }, width, height };
   };
   return columns.flatMap(({ column }) =>
     column.items.flatMap((item): SchemeNode[] => [
-      { ...common(item.id), type: item.rows === null ? 'card' : 'frame', data: { item, canStart: canLink && item.status !== 'removed' } },
+      { ...common(item.id), type: item.rows === null ? 'card' : 'frame', data: { item, lines: linesOf(item.id), canStart: canLink && item.status !== 'removed' } },
       ...(item.rows ?? []).map((row, index, rows): SchemeNode => ({
         ...common(row.id),
         type: 'row',
-        data: { row, isLast: index === rows.length - 1 },
+        data: { row, lines: linesOf(row.id), isLast: index === rows.length - 1 },
         zIndex: 1,
       })),
     ]),
@@ -414,7 +422,8 @@ function useCamera(places: SchemePlaces, stage: Size, project: Project, cover: C
 }
 
 function Scheme({ project }: { project: Project }) {
-  const { cards, columns, descriptions, direction } = useExplore((state) => state.scheme);
+  const scheme = useExplore((state) => state.scheme);
+  const { cards, columns, descriptions, direction, weight } = scheme;
   const inRows = isInRows(direction);
   const [stage, size] = useSize();
   const cover = coverOf(inRows, size);
@@ -444,28 +453,32 @@ function Scheme({ project }: { project: Project }) {
         : commitTimeline(project, level, steps),
     [project, level, steps, isDesign],
   );
+  const weights = useMemo(() => (weight ? weigh(model) : null), [model, weight]);
   const room = roomOf(size, cover);
-  const perRow = useMemo(
-    () => (inRows ? pickPerRow(model, { width: room.width - 40, height: room.height - 7 }) : null),
-    [model, inRows, room.width, room.height],
-  );
+  const perRow = useMemo(() => {
+    const free = { width: room.width - 40, height: room.height - 7 };
+    return inRows ? pickPerRow(model, free, weights) : null;
+  }, [model, inRows, room.width, room.height, weights]);
   const arranged = useMemo(
     () =>
       arrangeScheme(model, {
-        ...{ isCalm: isDesign, perRow },
+        ...{ isCalm: isDesign, perRow, weights },
         ...(inside && { maxLanes: INSIDE_LANES }),
       }),
-    [model, isDesign, inside, perRow],
+    [model, isDesign, inside, perRow, weights],
   );
   const places = useMemo(
-    () => placeScheme(arranged, { cards, columns, descriptions, direction }),
-    [arranged, cards, columns, descriptions, direction],
+    () => placeScheme(arranged, { cards, columns, descriptions, direction, weights }),
+    [arranged, cards, columns, descriptions, direction, weights],
   );
   const { routes, hover } = useSchemeLook(project, model, places, timeline, direction);
   const linking = useLinking(project);
   /** The link is drawn with the pointer held down. */
   const [isDrawing, setDrawing] = useState(false);
-  const nodes = useMemo(() => toNodes(places, isDesign && inside === null), [places, isDesign, inside]);
+  const nodes = useMemo(
+    () => toNodes(places, isDesign && inside === null, weights),
+    [places, isDesign, inside, weights],
+  );
   const edges = useMemo(
     () =>
       model.links.flatMap((link): LinkEdge[] => {
@@ -480,7 +493,7 @@ function Scheme({ project }: { project: Project }) {
   const { zoom } = useViewport();
 
   /** What has been fitted: something else gets a new view, a new distance does not. */
-  const scope = `${inside} ${isDesign} ${project.data.base} ${project.data.head} ${descriptions} ${direction} ${fitRequest}`;
+  const scope = `${inside} ${isDesign} ${project.data.base} ${project.data.head} ${descriptions} ${direction} ${weight} ${fitRequest}`;
   const shown = useRef<{ scope: string; places: SchemePlaces; size: Size } | null>(null);
   useLayoutEffect(() => {
     if (size.width === 0 || size.height === 0) return;
@@ -573,7 +586,7 @@ function Scheme({ project }: { project: Project }) {
     <div
       ref={stage}
       className={classNames(
-        ...['scheme', inRows && 'in-rows', zoom < FAR && 'far', !descriptions && 'nods'],
+        ...['scheme', inRows && 'in-rows', zoom < FAR && 'far', !descriptions && 'nods', weight && 'wts'],
         ...[linking !== null && 'linking', isDrawing && 'drawing'],
       )}
       role="group"

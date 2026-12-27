@@ -4,13 +4,16 @@ import { useShallow } from 'zustand/react/shallow';
 import { STATUS_WORDS, StatusMark } from '@/entities/review';
 import { editDraft } from '@/features/edit-draft';
 import { useExplore } from '@/features/explore';
-import { classNames, plural } from '@/shared/lib';
+import { classNames, inLines, plural, signed } from '@/shared/lib';
 import type { Direction, ItemLook, SchemeItem, SchemeRow } from '@/shared/scheme';
 import { Icon } from '@/shared/ui';
 import { useLook } from './look';
 
-export type ItemNode = Node<{ item: SchemeItem; canStart: boolean }, 'card' | 'frame'>;
-export type RowNode = Node<{ row: SchemeRow; isLast: boolean }, 'row'>;
+export type ItemNode = Node<
+  { item: SchemeItem; lines: number | null; canStart: boolean },
+  'card' | 'frame'
+>;
+export type RowNode = Node<{ row: SchemeRow; lines: number | null; isLast: boolean }, 'row'>;
 export type SchemeNode = ItemNode | RowNode;
 
 function useItem(id: string): { className: string; look: ItemLook | undefined } {
@@ -118,14 +121,36 @@ function About({ item: { description } }: { item: SchemeItem }) {
   );
 }
 
-const Card = memo(function Card({ data: { item, canStart } }: NodeProps<ItemNode>) {
+/** All lines of code, and for a changed card also how many of them have come or gone. */
+function tellLines(item: SchemeItem, lines: number, look: ItemLook | undefined): string {
+  if (lines === 0) return '';
+  const isChanged = look?.isTold === true && look.mark === 'changed';
+  const change = isChanged && item.weight ? item.weight.after - item.weight.before : 0;
+  return change === 0 ? inLines(lines) : `${inLines(lines)}, ${signed(change)}`;
+}
+
+/** How many lines of text fit into a card of this height, and whether any do. */
+function fitText(height: number): { className: string; style: CSSProperties } {
+  return {
+    className: classNames(height < 79 && 'lo', height < 74 && 'low'),
+    style: {
+      '--dl': Math.floor((height - 62) / 17),
+      '--nl': Math.min(3, Math.max(1, Math.floor((height - 18) / 28))),
+    } as CSSProperties,
+  };
+}
+
+const Card = memo(function Card({ data, height = 0 }: NodeProps<ItemNode>) {
+  const { item, lines, canStart } = data;
   const { className, look } = useItem(item.id);
   const strip = stripOf(look, item);
+  const room = lines === null ? null : fitText(height);
+  const figure = look?.isTold && look.mark !== 'moved' ? item.change : item.figure;
   return (
     <>
       <div
-        className={classNames('cd', className, strip.className)}
-        style={{ ...colorOf(item), ...strip.style }}
+        className={classNames('cd', className, strip.className, room?.className)}
+        style={{ ...colorOf(item), ...strip.style, ...room?.style }}
         title={item.title}
       >
         <span className="ic">
@@ -137,7 +162,7 @@ const Card = memo(function Card({ data: { item, canStart } }: NodeProps<ItemNode
         <span className="ft">
           <span>{item.description.source}</span>
           <Figure dead={item.dead}>
-            {look?.isTold && look.mark !== 'moved' ? item.change : item.figure}
+            {lines === null || item.ghost ? figure : tellLines(item, lines, look)}
           </Figure>
         </span>
       </div>
@@ -146,7 +171,7 @@ const Card = memo(function Card({ data: { item, canStart } }: NodeProps<ItemNode
   );
 });
 
-const Frame = memo(function Frame({ data: { item, canStart } }: NodeProps<ItemNode>) {
+const Frame = memo(function Frame({ data: { item, lines, canStart } }: NodeProps<ItemNode>) {
   const { className, look } = useItem(item.id);
   const count = item.rows?.filter(({ status }) => status !== 'removed').length ?? 0;
   return (
@@ -157,7 +182,7 @@ const Frame = memo(function Frame({ data: { item, canStart } }: NodeProps<ItemNo
         </span>
         <b>
           {item.label}
-          <small>{plural(count, 'елемент', 'елементи', 'елементів')}</small>
+          <small>{lines ? inLines(lines) : plural(count, 'елемент', 'елементи', 'елементів')}</small>
         </b>
         <Mark look={look} />
         <About item={item} />
@@ -167,7 +192,7 @@ const Frame = memo(function Frame({ data: { item, canStart } }: NodeProps<ItemNo
   );
 });
 
-const Row = memo(function Row({ data: { row, isLast } }: NodeProps<RowNode>) {
+const Row = memo(function Row({ data: { row, lines, isLast } }: NodeProps<RowNode>) {
   const { className, look } = useItem(row.id);
   const strip = stripOf(look, row);
   return (
@@ -182,7 +207,7 @@ const Row = memo(function Row({ data: { row, isLast } }: NodeProps<RowNode>) {
         </span>
         <b>{row.label}</b>
         <Mark look={look} />
-        <Figure dead={row.dead}>{row.figure}</Figure>
+        <Figure dead={row.dead}>{lines ? inLines(lines) : row.figure}</Figure>
       </div>
       <Ends id={row.id} />
     </>

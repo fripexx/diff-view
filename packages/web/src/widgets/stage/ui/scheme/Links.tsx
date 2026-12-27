@@ -141,11 +141,15 @@ const LINES = [
   ['var(--violation)', 'порушення', ''],
 ] as const;
 
+const SIZE = ['var(--ink-soft)', 'рядки коду', 'size'] as const;
+
 export function LinesKey() {
   const isDead = useExplore((state) => state.lens === 'dead');
+  const hasWeight = useExplore((state) => state.scheme.weight);
+  const lines = [...(isDead ? DEAD_LINES : LINES), ...(hasWeight ? [SIZE] : [])];
   return (
     <div className="lines" aria-hidden="true">
-      {(isDead ? DEAD_LINES : LINES).map(([color, title, style]) => (
+      {lines.map(([color, title, style]) => (
         <span key={title} style={{ '--e': color } as CSSProperties}>
           <i className={style} />
           {title}

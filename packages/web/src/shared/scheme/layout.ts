@@ -1,6 +1,7 @@
 import { isInRows, isReversed, type Direction } from './direction';
 import { GUTTER, type Box } from './route';
-import type { SchemeColumn, SchemeItem, SchemeModel } from './types';
+import type { SchemeColumn, SchemeItem, SchemeModel, Weights } from './types';
+import { weighedHeight } from './weight';
 
 /** Sizes of the mockup; the styles repeat them. */
 export const CARD = { width: 240, height: 116, short: 62 };
@@ -34,6 +35,8 @@ export interface SchemeGaps {
 
 export interface SchemeSize extends SchemeGaps {
   descriptions: boolean;
+  /** Heights show lines of code; without it all cards are the same. */
+  weights?: Weights | null;
   /** To the right unless told otherwise. */
   direction?: Direction;
 }
@@ -47,35 +50,55 @@ export interface SchemePlaces {
   height: number;
 }
 
+/** What decides how high things are. */
+interface Shape {
+  descriptions: boolean;
+  weights: Weights | null;
+  inRows: boolean;
+}
+
 /** Columns of rows inside of a frame. */
 const foldsOf = ({ rows }: SchemeItem, inRows: boolean): number =>
   inRows ? Math.max(1, Math.ceil((rows?.length ?? 0) / FOLD)) : 1;
 
-const heightOf = (item: SchemeItem, descriptions: boolean, inRows = false): number => {
-  if (item.rows === null) return descriptions ? CARD.height : CARD.short;
-  const lines = inRows ? Math.min(FOLD, item.rows.length) : item.rows.length;
-  return (descriptions ? FRAME_HEAD.height : FRAME_HEAD.short) + lines * ROW_HEIGHT;
+/** Rows of a frame, column by column: where each of them begins, and the longest column. */
+function stack({ rows }: SchemeItem, { weights, inRows }: Shape) {
+  const places: { fold: number; top: number; height: number }[] = [];
+  let [top, longest] = [0, 0];
+  for (const [index, { id }] of (rows ?? []).entries()) {
+    const fold = inRows ? Math.floor(index / FOLD) : 0;
+    if (fold !== places.at(-1)?.fold) top = 0;
+    const height = weights ? weighedHeight(weights, id, 'row') : ROW_HEIGHT;
+    places.push({ fold, top, height });
+    top += height;
+    longest = Math.max(longest, top);
+  }
+  return { places, longest };
+}
+
+const headOf = ({ descriptions }: Shape): number =>
+  descriptions ? FRAME_HEAD.height : FRAME_HEAD.short;
+const cardOf = ({ descriptions }: Pick<Shape, 'descriptions'>): number =>
+  descriptions ? CARD.height : CARD.short;
+
+const heightOf = (item: SchemeItem, shape: Shape): number => {
+  if (item.rows !== null) return headOf(shape) + stack(item, shape).longest;
+  return shape.weights ? weighedHeight(shape.weights, item.id, 'card') : cardOf(shape);
 };
 
 /** How long a lane becomes with this item: down a column, or along a row. */
-const lengthOf = (item: SchemeItem, descriptions: boolean, inRows: boolean): number =>
-  inRows ? foldsOf(item, inRows) * CARD.width : heightOf(item, descriptions);
+const lengthOf = (item: SchemeItem, shape: Shape): number =>
+  shape.inRows ? foldsOf(item, true) * CARD.width : heightOf(item, shape);
 
-const laneLength = (
-  lane: readonly SchemeItem[],
-  gap: number,
-  descriptions: boolean,
-  inRows: boolean,
-): number => lane.reduce((sum, item) => sum + lengthOf(item, descriptions, inRows) + gap, -gap);
+const laneLength = (lane: readonly SchemeItem[], gap: number, shape: Shape): number =>
+  lane.reduce((sum, item) => sum + lengthOf(item, shape) + gap, -gap);
 
 /** How much a lane takes across: the width of a column, or the height of a row. */
-const laneDepth = (lane: readonly SchemeItem[], descriptions: boolean, inRows: boolean): number =>
-  inRows
-    ? Math.max(
-        descriptions ? CARD.height : CARD.short,
-        ...lane.map((item) => heightOf(item, descriptions, inRows)),
-      )
-    : CARD.width;
+const laneDepth = (lane: readonly SchemeItem[], shape: Shape): number => {
+  if (!shape.inRows) return CARD.width;
+  const heights = lane.map((item) => heightOf(item, shape));
+  return heights.length > 0 ? Math.max(...heights) : cardOf(shape);
+};
 
 /** Puts items next to those they are linked to, so that fewer lines cross. */
 function orderItems({ columns, links }: SchemeModel): SchemeItem[][] {
@@ -125,25 +148,25 @@ function orderItems({ columns, links }: SchemeModel): SchemeItem[][] {
 }
 
 /** Splits a column into lanes of about the same height; the order inside a lane stays. */
-function split(items: SchemeItem[], count: number): SchemeItem[][] {
+function split(items: SchemeItem[], count: number, shape: Shape): SchemeItem[][] {
   const lanes = Array.from({ length: Math.min(count, items.length) }, () => new Set<SchemeItem>());
   const heights = lanes.map(() => 0);
-  const byHeight = [...items].sort((a, b) => heightOf(b, true) - heightOf(a, true));
+  const byHeight = [...items].sort((a, b) => heightOf(b, shape) - heightOf(a, shape));
   for (const item of byHeight) {
     const lowest = heights.indexOf(Math.min(...heights));
     lanes[lowest]?.add(item);
-    heights[lowest] = (heights[lowest] ?? 0) + heightOf(item, true) + GAP.cards;
+    heights[lowest] = (heights[lowest] ?? 0) + heightOf(item, shape) + GAP.cards;
   }
   return lanes.map((lane) => items.filter((item) => lane.has(item)));
 }
 
 /** Fills lanes one after another, each up to the width of so many cards. */
-function wrap(items: SchemeItem[], perRow: number): SchemeItem[][] {
+function wrap(items: SchemeItem[], perRow: number, shape: Shape): SchemeItem[][] {
   const most = perRow * (CARD.width + GAP.cards) - GAP.cards;
   const lanes: SchemeItem[][] = [];
   for (const item of items) {
     const last = lanes.at(-1);
-    if (last && laneLength([...last, item], GAP.cards, true, true) <= most) last.push(item);
+    if (last && laneLength([...last, item], GAP.cards, shape) <= most) last.push(item);
     else lanes.push([item]);
   }
   return lanes;
@@ -153,17 +176,19 @@ function wrap(items: SchemeItem[], perRow: number): SchemeItem[][] {
 export function pickPerRow(
   { columns }: SchemeModel,
   room: { width: number; height: number },
+  weights: Weights | null = null,
 ): number {
+  const shape = { descriptions: true, weights, inRows: true };
   let best = { perRow: 1, scale: 0 };
   for (let perRow = 2; perRow <= MOST_IN_ROW; perRow += 1) {
-    const layers = columns.map(({ items }) => wrap(items, perRow));
+    const layers = columns.map(({ items }) => wrap(items, perRow, shape));
     const width = Math.max(
       CARD.width,
-      ...layers.flat().map((lane) => laneLength(lane, GAP.cards, true, true)),
+      ...layers.flat().map((lane) => laneLength(lane, GAP.cards, shape)),
     );
     const height = layers.reduce(
       (sum, lanes) =>
-        lanes.reduce((all, lane) => all + laneDepth(lane, true, true) + GAP.cards, sum) -
+        lanes.reduce((all, lane) => all + laneDepth(lane, shape) + GAP.cards, sum) -
         GAP.cards +
         ROW_GAP.layers,
       -ROW_GAP.layers,
@@ -181,22 +206,27 @@ interface ArrangeOptions {
   maxLanes?: number;
   /** Layers are rows, and each of them takes so many cards before it goes on in the next lane. */
   perRow?: number | null;
+  weights?: Weights | null;
 }
 
 /** Decides who stands where. Distances and descriptions do not change it. */
 export function arrangeScheme(
   model: SchemeModel,
-  { isCalm = false, maxLanes = MAX_LANES, perRow = null }: ArrangeOptions = {},
+  { isCalm = false, maxLanes = MAX_LANES, perRow = null, weights = null }: ArrangeOptions = {},
 ): ArrangedColumn[] {
+  const shape = { descriptions: true, weights, inRows: perRow !== null };
   const links = isCalm ? model.links.filter(({ status }) => status !== 'added') : model.links;
   const ordered = orderItems({ ...model, links });
   if (perRow !== null) {
-    return model.columns.map((column, at) => ({ column, lanes: wrap(ordered[at] ?? [], perRow) }));
+    return model.columns.map((column, at) => ({
+      column,
+      lanes: wrap(ordered[at] ?? [], perRow, shape),
+    }));
   }
   const variants = ordered.map((items) =>
     Array.from({ length: maxLanes }, (_, index) => {
-      const lanes = split(items, index + 1);
-      const lengths = lanes.map((lane) => laneLength(lane, GAP.cards, true, false));
+      const lanes = split(items, index + 1, shape);
+      const lengths = lanes.map((lane) => laneLength(lane, GAP.cards, shape));
       return { lanes, height: Math.max(0, ...lengths) };
     }),
   );
@@ -224,15 +254,13 @@ export function arrangeScheme(
 }
 
 /** Rows of a frame. When layers are rows, they leave a way for lines on their left. */
-function placeRows(item: SchemeItem, frame: Box, inRows: boolean): [id: string, box: Box][] {
-  const rows = item.rows ?? [];
-  const lines = inRows ? Math.min(FOLD, rows.length) : rows.length;
-  const top = frame.y + frame.height - lines * ROW_HEIGHT;
-  return rows.map((row, index) => {
-    const fold = inRows ? Math.floor(index / FOLD) : 0;
-    const y = top + (index - fold * FOLD) * ROW_HEIGHT;
-    const box: Box = { x: frame.x, y, width: CARD.width, height: ROW_HEIGHT };
-    if (!inRows) return [row.id, box];
+function placeRows(item: SchemeItem, frame: Box, shape: Shape): [id: string, box: Box][] {
+  const { places } = stack(item, shape);
+  return (item.rows ?? []).map((row, index) => {
+    const { fold, top, height } = places[index]!;
+    const y = frame.y + headOf(shape) + top;
+    const box: Box = { x: frame.x, y, width: CARD.width, height };
+    if (!shape.inRows) return [row.id, box];
     const x = frame.x + fold * CARD.width + GUTTER;
     return [row.id, { ...box, x, width: CARD.width - GUTTER, hold: { frame } }];
   });
@@ -241,10 +269,11 @@ function placeRows(item: SchemeItem, frame: Box, inRows: boolean): [id: string, 
 /** Places everything. The distances move cards apart, their size stays the same. */
 export function placeScheme(
   arranged: readonly ArrangedColumn[],
-  { cards, columns, descriptions, direction = 'right' }: SchemeSize,
+  { cards, columns, descriptions, weights = null, direction = 'right' }: SchemeSize,
 ): SchemePlaces {
   const inRows = isInRows(direction);
-  const cardHeight = descriptions ? CARD.height : CARD.short;
+  const shape = { descriptions, weights, inRows };
+  const cardHeight = cardOf(shape);
   // Twice the distance means twice the step from a card to the next one.
   const step = (inRows ? CARD.width : cardHeight) + GAP.cards;
   const gap = GAP.cards + (cards - 1) * step;
@@ -255,11 +284,11 @@ export function placeScheme(
 
   // Everything is placed as if links went to the right or down, and then turned over if needed.
   const depths = arranged.map(({ lanes }) =>
-    (lanes.length > 0 ? lanes : [[]]).map((lane) => laneDepth(lane, descriptions, inRows)),
+    (lanes.length > 0 ? lanes : [[]]).map((lane) => laneDepth(lane, shape)),
   );
   const layers = depths.map((own) => own.reduce((sum, depth) => sum + depth + laneGap, -laneGap));
   const depth = Math.max(0, layers.reduce((sum, own) => sum + own + columnGap, -columnGap));
-  const lengthOfLane = (lane: SchemeItem[]): number => laneLength(lane, gap, descriptions, inRows);
+  const lengthOfLane = (lane: SchemeItem[]): number => laneLength(lane, gap, shape);
   const length = Math.max(0, ...arranged.flatMap(({ lanes }) => lanes.map(lengthOfLane)));
   const put = (along: number, across: number, size: { along: number; across: number }): Box => {
     const x = isReversed(direction) ? depth - along - size.along : along;
@@ -278,13 +307,10 @@ export function placeScheme(
     for (const [index, lane] of lanes.entries()) {
       let across = (length - lengthOfLane(lane)) / 2;
       for (const item of lane) {
-        const [high, long] = [
-          heightOf(item, descriptions, inRows),
-          lengthOf(item, descriptions, inRows),
-        ];
+        const [high, long] = [heightOf(item, shape), lengthOf(item, shape)];
         const box = put(along, across, { along: inRows ? high : CARD.width, across: long });
         boxes.set(item.id, box);
-        for (const [id, row] of placeRows(item, box, inRows)) boxes.set(id, row);
+        for (const [id, row] of placeRows(item, box, shape)) boxes.set(id, row);
         across += long + gap;
       }
       along += (depths[at]?.[index] ?? 0) + laneGap;

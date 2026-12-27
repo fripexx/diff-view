@@ -15,7 +15,7 @@ position:absolute;inset:0;overflow:hidden}
 .scheme .ft{grid-column:1/-1;margin:0;display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:14px;color:var(--ink-soft);white-space:nowrap}
 .scheme .gr{--c:transparent;width:240px;height:100%;display:grid;grid-template:22px 34px/22px minmax(0,1fr) auto;gap:4px 8px;align-content:start;padding:10px 12px 0 14px;border-radius:8px;background:var(--inset);box-shadow:0 0 0 1px var(--line);transition:opacity .15s}
 .scheme .gr b small{font:400 12px/22px var(--sans);color:var(--ink-soft);margin-left:6px}.scheme .gr .ds{-webkit-line-clamp:2}
-.scheme .cd.rw{grid-template:36px/16px minmax(0,1fr) auto auto;gap:0 8px;padding:0 12px 0 16px;border-radius:0;box-shadow:inset 0 1px var(--line)}.scheme .cd.rw.end{border-radius:0 0 8px 8px}
+.scheme .cd.rw{grid-template:minmax(0,1fr)/16px minmax(0,1fr) auto auto;align-items:center;gap:0 8px;padding:0 12px 0 16px;border-radius:0;box-shadow:inset 0 1px var(--line)}.scheme .cd.rw.end{border-radius:0 0 8px 8px}
 .scheme .cd.rw b{font:400 12px/36px var(--mono)}.scheme .rw .fi{align-self:center;color:var(--ink-soft);display:grid}.scheme .rw .mk{align-self:center;display:grid}.scheme .rw .vl{font-size:11px;line-height:36px;color:var(--ink-soft)}
 .scheme .cd.rw:hover{background:var(--hover)}
 .scheme .cd.added{--c:var(--added)}.scheme .cd.changed{--c:var(--changed)}.scheme .cd.moved{--c:var(--moved)}
@@ -33,7 +33,7 @@ position:absolute;inset:0;overflow:hidden}
 .scheme.far .cd b{font:600 25px/28px var(--sans);white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere;align-self:center}.scheme.far.nods .cd b{-webkit-line-clamp:1}
 .scheme.far .gr b{font:600 25px/36px var(--sans)}.scheme.far.nods .gr{padding-top:4px}
 .scheme.far .mk .oc{width:26px;height:26px}
-.scheme.far .cd.rw{grid-template:36px/minmax(0,1fr) auto}.scheme.far .cd.rw b{font:500 22px/36px var(--sans);display:block;white-space:nowrap;overflow:hidden}
+.scheme.far .cd.rw{align-content:stretch;grid-template:minmax(0,1fr)/minmax(0,1fr) auto}.scheme.far .cd.rw b{font:500 22px/36px var(--sans);display:block;white-space:nowrap;overflow:hidden}
 .scheme .eg{--e:var(--ink-soft);opacity:.45;pointer-events:none}.scheme .ed{fill:none;stroke:var(--e);stroke-width:var(--w,1.5)}.scheme .hd{fill:var(--e)}
 .scheme .eg.added{--e:var(--added)}.scheme .eg.removed{--e:var(--removed)}.scheme .eg.moved{--e:var(--moved)}.scheme .eg.bad{--e:var(--violation)}.scheme .eg.removed .ed,.scheme .eg.moved .ed{stroke-dasharray:7 5}
 .scheme .eg.key,.scheme .eg.on{opacity:1}.scheme .eg.on:not(.key){--e:var(--ink)}.scheme .eg.dim{opacity:.06}
@@ -65,6 +65,13 @@ position:absolute;inset:0;overflow:hidden}
 .scheme .drawn{fill:none;stroke:var(--hand);stroke-width:2.5;stroke-dasharray:6 5}.scheme .drawn.bad{stroke:var(--violation)}
 @container(max-width:680px){.scheme #goto{bottom:16px}.scheme .lines,.scheme .mini{display:none}}
 @media(prefers-reduced-motion:reduce){.scheme .cd,.scheme .gr{transition:none}}
+/* Heights by lines of code: as much text as fits. */
+.scheme.wts .cd .ds{align-self:start;-webkit-line-clamp:var(--dl)}.scheme.wts .cd.lo .ds{display:none}.scheme.wts .cd .ft{align-self:end;grid-row:3}
+.scheme.wts .ft span:first-child{overflow:hidden;text-overflow:ellipsis}.scheme.wts .ft .vl{flex:none}
+.scheme.wts.far .cd:not(.rw) b{-webkit-line-clamp:var(--nl)}
+/* The lowest cards still have two lines for a long name. */
+.scheme.wts.far .cd.low:not(.rw){padding-block:4px}.scheme.wts.far .cd.low:not(.rw) b{font-size:22px;line-height:26px;-webkit-line-clamp:2}
+.scheme .lines .size{width:12px;height:14px;border:1.5px solid var(--e);border-radius:3px}
 /* Layers one under another: their names stand on the left, and rows of a frame leave a way for lines. */
 .scheme .cols.rows{inset:0 auto 0 0;width:var(--side);height:auto;border-bottom:0;border-right:1px solid var(--line)}
 .scheme .cols.rows>div{width:100%;height:auto;display:block}

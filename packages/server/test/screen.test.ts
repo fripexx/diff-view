@@ -101,12 +101,15 @@ describe('screen', () => {
     }
   });
 
-  it('knows four directions of the scheme and refuses others', async () => {
+  it('knows directions and weight of the scheme and refuses others', async () => {
     for (const direction of ['right', 'left', 'down', 'up'] as const) {
       const { address } = await show({ view: 'scheme', direction });
       expect(address).toBe(`${server.url}?view=scheme&direction=${direction}`);
     }
     await expect(show({ direction: 'aside' as 'up' })).rejects.toThrow();
+    const { address } = await show({ view: 'scheme', weight: 'on' });
+    expect(address).toBe(`${server.url}?view=scheme&weight=on`);
+    await expect(show({ weight: 'heavy' as 'on' })).rejects.toThrow();
   });
 
   it('refuses another project, another site and unknown wishes', async () => {

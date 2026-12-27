@@ -29,6 +29,12 @@ export const screenViewSchema = z
       .describe(
         'Where allowed links of the scheme go, from the layer app to shared: right is usual; down and up put layers in rows. Changes only the view "scheme"',
       ),
+    weight: z
+      .enum(['on', 'off'])
+      .optional()
+      .describe(
+        'on: a card of the scheme is the higher, the more lines of code it has. Changes only the view "scheme"',
+      ),
     module: name
       .nullable()
       .optional()

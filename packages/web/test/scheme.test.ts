@@ -9,6 +9,7 @@ import {
   placeScheme,
   routeCut,
   routeLink,
+  weigh,
   type Box,
   type Direction,
   type SchemeItem,
@@ -21,8 +22,10 @@ import {
 const item = (id: string, rows: string[] | null = null): SchemeItem => ({
   ...{ id, label: id, title: id, icon: 'file', color: 'app', figure: '', change: '', status: null, ghost: false, dead: null },
   description: { text: '', isGuess: false, source: '' },
+  weight: null,
   rows:
     rows?.map((row) => ({
+      weight: null,
       ...{ id: `${id}/${row}`, label: row, title: row, icon: 'file' as const, figure: '', status: null, ghost: false as const, dead: null },
     })) ?? null,
 });
@@ -234,6 +237,107 @@ describe('directions of the scheme', () => {
     expect(routeCut(box, 'left').line).toBe('M340 158h34');
     expect(routeCut(box, 'down').line).toBe('M220 100v-34');
     expect(routeCut(box, 'up').line).toBe('M220 216v34');
+  });
+});
+
+describe('weight in the scheme', () => {
+  /** Lines as on a real project: many small ones and a few that are huge. */
+  const linesOf = (index: number): number => [59, 185, 2177, 66, 121, 936, 390, 98][index % 8]!;
+  const of = (after: number, before = after) => ({ before, after });
+  const heavy: SchemeModel = {
+    ...model,
+    columns: model.columns.map((own) => ({
+      ...own,
+      items: own.items.map((one, at) => ({
+        ...one,
+        weight: of(linesOf(at)),
+        rows: one.rows?.map((row, index) => ({ ...row, weight: of(linesOf(index) / 4) })) ?? null,
+      })),
+    })),
+  };
+  const weights = weigh(heavy);
+
+  it('makes heights by the square root of lines, within limits', () => {
+    const { boxes } = placeScheme(arrangeScheme(heavy, { weights }), { ...normal, weights });
+    const heightOf = (id: string) => Math.round(boxes.get(id)!.height);
+    expect([0, 1, 2].map((at) => heightOf(`p${at}`))).toEqual([62, 93, 320]);
+    expect(heightOf('f5')).toBe(210);
+    // Elements are on half of the scale: 15 lines are at the limit, 544 are not.
+    expect([heightOf('ui/e0'), heightOf('ui/e2')]).toEqual([36, 80]);
+    const rows = [...boxes].filter(([id]) => id.startsWith('ui/'));
+    const inside = rows.reduce((sum, [, { height }]) => sum + height, 0);
+    expect(boxes.get('ui')!.height).toBe(80 + inside);
+  });
+
+  it('does not stretch small projects and leaves out whoever has nothing to compare', () => {
+    const small = weigh({
+      ...{ links: [], isWhole: false },
+      columns: [
+        column('one', [
+          { ...item('file'), weight: of(100) },
+          item('neighbour'),
+          { ...item('plan'), weight: of(0) },
+          { ...item('gone'), weight: of(0, 400), status: 'removed' },
+          { ...item('old'), weight: of(900, 225), ghost: true },
+        ]),
+      ],
+    });
+    expect(small.step).toBe(7);
+    expect([...small.lines]).toEqual([['file', 100], ['gone', 400], ['old', 225]]);
+    const one = [column('one', ['file', 'neighbour', 'plan', 'gone'].map((id) => item(id)))];
+    const lanes = arrangeScheme({ columns: one, links: [], isWhole: false });
+    const { boxes } = placeScheme(lanes, { ...normal, weights: small });
+    expect([...boxes.values()].map(({ height }) => height)).toEqual([70, 78, 78, 140]);
+  });
+
+  it('has no overlaps in any direction and loses nobody', () => {
+    const all = heavy.columns.flatMap((own) => own.items.map(({ id }) => id));
+    for (const direction of DIRECTIONS) {
+      const inRows = direction === 'down' || direction === 'up';
+      const perRow = inRows ? pickPerRow(heavy, { width: 1000, height: 700 }, weights) : null;
+      const lanes = arrangeScheme(heavy, { perRow, weights });
+      for (const [cards, columns] of [[1, 0.9], [2, 2]] as const) {
+        for (const descriptions of [true, false]) {
+          const size = { cards, columns, descriptions, direction, weights };
+          const { boxes, height, width } = placeScheme(lanes, size);
+          expect([...boxes.keys()].sort()).toEqual([...everyId].sort());
+          for (const [index, a] of all.entries()) {
+            for (const b of all.slice(index + 1)) {
+              expect(overlap(boxes.get(a)!, boxes.get(b)!), `${a} ${b}`).toBe(false);
+            }
+          }
+          const rows = [...boxes].filter(([id]) => id.startsWith('ui/')).map(([, box]) => box);
+          const frame = boxes.get('ui')!;
+          for (const [index, row] of rows.entries()) {
+            expect(row.y + row.height).toBeLessThanOrEqual(frame.y + frame.height + 0.01);
+            for (const other of rows.slice(index + 1)) expect(overlap(row, other)).toBe(false);
+          }
+          for (const box of boxes.values()) {
+            expect(box.x + box.width).toBeLessThanOrEqual(width + 0.01);
+            expect(box.y + box.height).toBeLessThanOrEqual(height + 0.01);
+          }
+        }
+      }
+      // Cards of one row stand at the edge where links come in.
+      if (!inRows) continue;
+      const { boxes } = placeScheme(lanes, { ...normal, direction, weights });
+      const edges = lanes[0]!.lanes[0]!.map(({ id }) => {
+        const { y, height } = boxes.get(id)!;
+        return Math.round(direction === 'down' ? y : y + height);
+      });
+      expect(new Set(edges).size).toBe(1);
+      expect(edges.length).toBeGreaterThan(1);
+    }
+  });
+
+  it('leads links to the middle of cards and rows', () => {
+    const { boxes } = placeScheme(arrangeScheme(heavy, { weights }), { ...normal, weights });
+    const [from, to] = [boxes.get('p2')!, boxes.get('ui/e2')!];
+    const [start, end] = routeLink(from, to).line.match(/-?[\d.]+ -?[\d.]+/g)!.flatMap((pair, at, all) =>
+      at === 0 || at === all.length - 1 ? [Number(pair.split(' ')[1])] : [],
+    );
+    expect(start).toBeCloseTo(from.y + from.height / 2, 3);
+    expect(end).toBeCloseTo(to.y + to.height / 2, 3);
   });
 });
 

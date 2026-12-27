@@ -209,7 +209,7 @@ function Ways({ selected }: { selected: Direction }) {
 
 function SchemeSettings() {
   const { scheme, allLinks } = useExplore();
-  const { cards, columns, descriptions, plainLinks, direction } = scheme;
+  const { cards, columns, descriptions, plainLinks, direction, weight } = scheme;
   return (
     <>
       <Switch
@@ -221,6 +221,11 @@ function SchemeSettings() {
         title="Звичайні звʼязки"
         isOn={plainLinks}
         onChange={(isOn) => explore.setScheme({ plainLinks: isOn })}
+      />
+      <Switch
+        title="Вага вузла"
+        isOn={weight}
+        onChange={(isOn) => explore.setScheme({ weight: isOn })}
       />
       <Switch title="Усі звʼязки" isOn={allLinks} onChange={setAllLinks} />
       <hr />

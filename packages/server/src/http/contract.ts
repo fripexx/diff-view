@@ -102,6 +102,8 @@ export interface ScreenView {
   highlight?: 'changes' | 'violations' | 'dead-ends' | undefined;
   /** Where allowed links of the scheme go. */
   direction?: 'right' | 'left' | 'down' | 'up' | undefined;
+  /** Heights of cards of the scheme show lines of code. */
+  weight?: 'on' | 'off' | undefined;
   /** Name like `features/share`; null selects nothing. */
   module?: string | null | undefined;
   file?: string | undefined;
