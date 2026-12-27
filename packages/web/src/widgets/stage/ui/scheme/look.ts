@@ -1,8 +1,10 @@
 import { create } from 'zustand';
-import type { LinkLabel, SchemeLook } from '@/shared/scheme';
+import type { Box, LinkLabel, SchemeLook } from '@/shared/scheme';
 
 interface LookState extends SchemeLook {
   labels: LinkLabel[];
+  /** Where items and rows stand. */
+  boxes: ReadonlyMap<string, Box>;
   /**
    * The link that is being drawn. `targets` holds what it may lead to; true when no rule is
    * against it. Null until the engine answers.
@@ -15,6 +17,7 @@ export const useLook = create<LookState>(() => ({
   items: new Map(),
   links: new Map(),
   labels: [],
+  boxes: new Map(),
   linking: null,
 }));
 

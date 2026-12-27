@@ -1,4 +1,4 @@
-import type { Route } from './layout';
+import type { Route } from './route';
 import type { SchemeItem, SchemeLink, SchemeModel, SchemeRow, SchemeState } from './types';
 import type { Status } from '@/shared/scene';
 
@@ -198,6 +198,8 @@ export interface LinkLabel {
 }
 
 const LABEL = { width: 70, height: 17 };
+/** In rows many lines come to one gap side by side. */
+const ROW_LABEL = 84;
 
 /** Names the links that are in the centre of attention, without covering one name by another. */
 export function placeLabels(
@@ -205,7 +207,9 @@ export function placeLabels(
   { links: looks }: SchemeLook,
   routes: ReadonlyMap<string, Route>,
   { selected, hovered }: Pick<SchemeState, 'selected' | 'hovered'>,
+  inRows = false,
 ): LinkLabel[] {
+  const width = inRows ? ROW_LABEL : LABEL.width;
   const wanted = links.flatMap((link): LinkLabel[] => {
     const look = looks.get(link.id);
     const route = routes.get(link.id);
@@ -221,7 +225,7 @@ export function placeLabels(
   for (const label of wanted) {
     let { y } = label;
     for (const other of placed) {
-      const isClose = Math.abs(other.x - label.x) < LABEL.width && y - other.y < LABEL.height;
+      const isClose = Math.abs(other.x - label.x) < width && y - other.y < LABEL.height;
       if (isClose) y = Math.max(y, other.y + LABEL.height);
     }
     placed.push({ ...label, y });

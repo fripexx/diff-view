@@ -74,7 +74,7 @@ export interface SchemeLink {
 }
 
 export interface SchemeModel {
-  /** From left to right. */
+  /** Layers in their order: the first one uses the next ones. */
   columns: SchemeColumn[];
   links: SchemeLink[];
   /** The whole application: here a highlight makes everything else pale. */

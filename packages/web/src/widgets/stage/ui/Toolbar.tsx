@@ -2,6 +2,7 @@ import { editDraft, UndoButtons, useDraft } from '@/features/edit-draft';
 import { explore, SCHEME_GAPS, useExplore, type View } from '@/features/explore';
 import { classNames } from '@/shared/lib';
 import type { SceneState, ViewAngle } from '@/shared/scene';
+import { DIRECTIONS, type Direction } from '@/shared/scheme';
 import { Icon, Popover, Segmented } from '@/shared/ui';
 import { Legend } from './Legend';
 
@@ -167,9 +168,48 @@ function TreeSettings() {
   );
 }
 
+/** How far the arrow to the left has to be turned. */
+const WAYS: Record<Direction, { title: string; angle: number }> = {
+  right: { title: 'Зліва направо', angle: 180 },
+  left: { title: 'Справа наліво', angle: 0 },
+  down: { title: 'Згори вниз', angle: 270 },
+  up: { title: 'Знизу вгору', angle: 90 },
+};
+
+function Ways({ selected }: { selected: Direction }) {
+  return (
+    <>
+      <div className="named">
+        <span id="direction">Напрямок</span>
+        <span>{WAYS[selected].title}</span>
+      </div>
+      <div className="pad">
+        <div className="seg ways" role="group" aria-labelledby="direction">
+          {DIRECTIONS.map((direction) => {
+            const { title, angle } = WAYS[direction];
+            return (
+              <button
+                key={direction}
+                aria-pressed={direction === selected}
+                title={title}
+                aria-label={title}
+                onClick={() => explore.setScheme({ direction })}
+              >
+                <span style={{ rotate: `${angle}deg` }}>
+                  <Icon name="arrow-left" />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </>
+  );
+}
+
 function SchemeSettings() {
   const { scheme, allLinks } = useExplore();
-  const { cards, columns, descriptions, plainLinks } = scheme;
+  const { cards, columns, descriptions, plainLinks, direction } = scheme;
   return (
     <>
       <Switch
@@ -184,6 +224,7 @@ function SchemeSettings() {
       />
       <Switch title="Усі звʼязки" isOn={allLinks} onChange={setAllLinks} />
       <hr />
+      <Ways selected={direction} />
       <Gap
         id="cards"
         title="Відстань між картками"

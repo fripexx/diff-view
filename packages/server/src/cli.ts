@@ -22,7 +22,7 @@ const USAGE = `Використання:
   archview check <шлях> [--config <файл>] [--out <файл>]
   archview diff <шлях> [--base <гілка>] [--head <гілка>] [--config <файл>] [--out <файл>]
   archview open <шлях> [--base <гілка>] [--head <гілка>] [--config <файл>] [--mode <режим>] [--port <номер>] [--no-open]
-  archview show <шлях> [--view tree|floors|scheme] [--mode <режим>] [--links all|usual] [--highlight changes|violations|dead-ends] [--module <модуль>] [--file <файл>] [--port <номер>] [--no-open]
+  archview show <шлях> [--view tree|floors|scheme] [--mode <режим>] [--links all|usual] [--highlight changes|violations|dead-ends] [--direction right|left|down|up] [--module <модуль>] [--file <файл>] [--port <номер>] [--no-open]
   archview plan <шлях> [--plan <номер>] [--out <файл>]
   archview compare <шлях> [--plan <номер>] [--base <гілка>] [--head <гілка>] [--out <файл>]
   archview claude <шлях> [--base <гілка>]
@@ -51,6 +51,7 @@ const USAGE = `Використання:
   --view <вигляд>   tree: 3D-дерево; floors: поверхи (також 3d і 2d); scheme: схема з картками
   --links <які>     all: усі звʼязки; usual: лише важливі
   --highlight <що>  changes, violations або dead-ends
+  --direction <куди> напрямок схеми від app до shared: right, left, down або up
   --module <модуль> вибрати модуль, наприклад features/share; порожнє значення знімає вибір
   --file <файл>     відкрити файл, шлях від кореня проєкту
   --plan <номер>    номер збереженого плану або шлях до spec.yaml
@@ -62,7 +63,7 @@ const COMMANDS: Record<string, readonly string[]> = {
   check: ['config', 'out'],
   diff: ['base', 'head', 'config', 'out'],
   open: ['base', 'head', 'config', 'port', 'no-open', 'mode'],
-  show: ['view', 'mode', 'links', 'highlight', 'module', 'file', 'port', 'no-open'],
+  show: ['view', 'mode', 'links', 'highlight', 'direction', 'module', 'file', 'port', 'no-open'],
   plan: ['base', 'config', 'plan', 'out'],
   claude: ['base'],
   mcp: ['base', 'config'],
@@ -88,6 +89,7 @@ function readArguments(args: string[]) {
         view: { type: 'string' },
         links: { type: 'string' },
         highlight: { type: 'string' },
+        direction: { type: 'string' },
         module: { type: 'string' },
         file: { type: 'string' },
         'no-open': { type: 'boolean' },
@@ -136,9 +138,9 @@ async function run(args: string[]): Promise<void> {
   }
 
   if (command === 'show') {
-    const { view, mode, links, highlight, module, file, port } = values;
+    const { view, mode, links, highlight, direction, module, file, port } = values;
     const wanted = screenViewSchema.safeParse({
-      ...{ view, mode, links, highlight, module: module === '' ? null : module },
+      ...{ view, mode, links, highlight, direction, module: module === '' ? null : module },
       file: file?.replaceAll('\\', '/'),
     });
     if (!wanted.success) {

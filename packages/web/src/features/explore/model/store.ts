@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { readLook, writeLook, type View } from './address';
 import type { Offer, SceneState, ViewAngle } from '@/shared/scene';
+import { DIRECTIONS, type Direction } from '@/shared/scheme';
 
 export type Place =
   | { kind: 'application' }
@@ -66,10 +67,15 @@ export interface SchemeSettings {
   descriptions: boolean;
   /** Links between modules that nobody has asked for. */
   plainLinks: boolean;
+  /** Where allowed links go. */
+  direction: Direction;
 }
 
 const SCHEME_KEY = 'archview-scheme';
-const NORMAL_SCHEME: SchemeSettings = { cards: 1, columns: 1, descriptions: true, plainLinks: true };
+const NORMAL_SCHEME: SchemeSettings = {
+  ...{ cards: 1, columns: 1, descriptions: true, plainLinks: true },
+  direction: 'right',
+};
 /** Closer cards would touch each other. */
 export const SCHEME_GAPS = { cards: { min: 1, max: 2 }, columns: { min: 0.9, max: 2 } };
 
@@ -87,6 +93,8 @@ function readScheme(): SchemeSettings {
         ...{ cards: saved.cards, columns: saved.columns },
         descriptions: saved.descriptions !== false,
         plainLinks: saved.plainLinks !== false,
+        // It was not saved before there was a choice.
+        direction: DIRECTIONS.find((name) => name === saved.direction) ?? 'right',
       };
     }
   } catch {
@@ -112,7 +120,7 @@ function readMode(): Mode {
   return new URLSearchParams(location.search).get('mode') === 'design' ? 'design' : 'review';
 }
 
-const look = readLook(location.search);
+const { direction, ...look } = readLook(location.search);
 
 export const useExplore = create<ExploreState>(() => ({
   mode: readMode(),
@@ -130,7 +138,7 @@ export const useExplore = create<ExploreState>(() => ({
   onlyChanged: false,
   angle: look.view === 'floors' ? 'flat' : 'normal',
   ...readGaps(),
-  scheme: readScheme(),
+  scheme: { ...readScheme(), ...(direction && { direction }) },
   fitRequest: 0,
   time: 1,
   isPlaying: false,
@@ -143,13 +151,19 @@ const { setState: set, getState: get } = useExplore;
 
 /** Also after the Back button: the look belongs to the person, not to a step of the history. */
 export function keepLook(): void {
-  const next = writeLook(location.search, get());
+  const state = get();
+  const next = writeLook(location.search, { ...state, direction: state.scheme.direction });
   if (next === location.search) return;
   history.replaceState(null, '', `${location.pathname}${next}${location.hash}`);
 }
 useExplore.subscribe((state, before) => {
-  const { view, allLinks, lens } = before;
-  if (state.view !== view || state.allLinks !== allLinks || state.lens !== lens) keepLook();
+  const { view, allLinks, lens, scheme } = before;
+  const isOther =
+    state.view !== view ||
+    state.allLinks !== allLinks ||
+    state.lens !== lens ||
+    state.scheme.direction !== scheme.direction;
+  if (isOther) keepLook();
 });
 
 /** Levels are kept in the hash, so the Back button of the browser works. */

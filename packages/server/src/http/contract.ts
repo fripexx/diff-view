@@ -100,6 +100,8 @@ export interface ScreenView {
   mode?: 'review' | 'design' | undefined;
   links?: 'all' | 'usual' | undefined;
   highlight?: 'changes' | 'violations' | 'dead-ends' | undefined;
+  /** Where allowed links of the scheme go. */
+  direction?: 'right' | 'left' | 'down' | 'up' | undefined;
   /** Name like `features/share`; null selects nothing. */
   module?: string | null | undefined;
   file?: string | undefined;

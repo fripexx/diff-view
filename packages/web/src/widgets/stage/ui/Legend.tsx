@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { DEAD_TITLES } from '@/entities/review';
 import { useExplore } from '@/features/explore';
+import { isInRows, type Direction } from '@/shared/scheme';
 
 /** A slab of a block in the drawing: its base is at `y`. */
 function Slab({ y, height, color }: { y: number; height: number; color: string }) {
@@ -66,17 +67,29 @@ function DeadLegend() {
   );
 }
 
+const WAYS: Record<Direction, string> = {
+  right: 'зліва направо',
+  left: 'справа наліво',
+  down: 'згори вниз',
+  up: 'знизу вгору',
+};
+
 function SchemeLegend() {
+  const direction = useExplore((state) => state.scheme.direction);
+  const inRows = isInRows(direction);
+  const lanes = inRows ? 'рядки' : 'стовпці';
   return (
     <>
       <h3>Як читати схему</h3>
       <div className="leg wide">
         <p>
-          <b>Кожна картка</b> є модулем. Стовпці йдуть від верхнього шару до нижнього. Довгий шар
-          стоїть у кілька рядів поруч.
+          <b>Кожна картка</b> є модулем. {inRows ? 'Рядки' : 'Стовпці'} йдуть {WAYS[direction]} від
+          верхнього шару до нижнього. Довгий шар{' '}
+          {inRows ? 'переноситься на новий рядок' : 'стоїть у кілька рядів поруч'}. Напрямок
+          змінюється в меню «Вигляд».
         </p>
         <p>
-          <b>Лінія</b> веде зліва направо, від того, хто імпортує, до того, від кого він залежить.
+          <b>Лінія</b> веде {WAYS[direction]}, від того, хто імпортує, до того, від кого він залежить.
           Порушення позначено червоним.
         </p>
         <p>
@@ -85,7 +98,7 @@ function SchemeLegend() {
           shared зʼявляються, коли вибрати або навести картку чи елемент.
         </p>
         <p>
-          <b>Подвійне натискання</b> відкриває модуль або елемент shared: стовпці стають його
+          <b>Подвійне натискання</b> відкриває модуль або елемент shared: {lanes} стають його
           папками, картки файлами, а сусіди стоять по краях. Те саме на файлі показує його код.
         </p>
         <p>

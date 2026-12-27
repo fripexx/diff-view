@@ -1,11 +1,11 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import { memo, type CSSProperties, type MouseEvent } from 'react';
+import { createContext, memo, use, type CSSProperties, type MouseEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { STATUS_WORDS, StatusMark } from '@/entities/review';
 import { editDraft } from '@/features/edit-draft';
 import { useExplore } from '@/features/explore';
 import { classNames, plural } from '@/shared/lib';
-import type { ItemLook, SchemeItem, SchemeRow } from '@/shared/scheme';
+import type { Direction, ItemLook, SchemeItem, SchemeRow } from '@/shared/scheme';
 import { Icon } from '@/shared/ui';
 import { useLook } from './look';
 
@@ -73,20 +73,31 @@ const colorOf = ({ color }: SchemeItem): CSSProperties =>
 /** Long names may break where a person would break them. */
 const breakable = (name: string): string => name.replace(/[-/]|(?<=[a-z])(?=[A-Z])/g, '$&\u200B');
 
+export const DirectionContext = createContext<Direction>('right');
+
+/** Sides where links come in and go out. */
+const SIDES = {
+  right: [Position.Left, Position.Right],
+  left: [Position.Right, Position.Left],
+  down: [Position.Top, Position.Bottom],
+  up: [Position.Bottom, Position.Top],
+} as const;
+
 interface EndsProps {
   id: string;
   /** A new link may be drawn from here. */
   canStart?: boolean;
 }
 
-/** The library finds the ends of links by them; in design a person draws links from the right one. */
+/** The library finds the ends of links by them; in design a person draws links from where they go out. */
 function Ends({ id, canStart = false }: EndsProps) {
+  const [enter, leave] = SIDES[use(DirectionContext)];
   return (
     <>
-      <Handle type="target" position={Position.Left} isConnectableStart={false} />
+      <Handle type="target" position={enter} isConnectableStart={false} />
       <Handle
         type="source"
-        position={Position.Right}
+        position={leave}
         isConnectable={canStart}
         isConnectableEnd={false}
         {...(canStart && {

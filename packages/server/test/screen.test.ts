@@ -101,6 +101,14 @@ describe('screen', () => {
     }
   });
 
+  it('knows four directions of the scheme and refuses others', async () => {
+    for (const direction of ['right', 'left', 'down', 'up'] as const) {
+      const { address } = await show({ view: 'scheme', direction });
+      expect(address).toBe(`${server.url}?view=scheme&direction=${direction}`);
+    }
+    await expect(show({ direction: 'aside' as 'up' })).rejects.toThrow();
+  });
+
   it('refuses another project, another site and unknown wishes', async () => {
     const ask = (body: unknown, origin = server.url.slice(0, -1)) =>
       fetch(`${server.url}api/screen`, {

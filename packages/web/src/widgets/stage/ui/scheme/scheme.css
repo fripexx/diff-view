@@ -53,13 +53,28 @@ position:absolute;inset:0;overflow:hidden}
 .scheme .lines span{display:flex;align-items:center;gap:6px}.scheme .lines i{width:18px;border-top:2px solid var(--e)}.scheme .lines .da{border-top-style:dashed}
 .scheme .mini{position:absolute;right:12px;bottom:12px;margin:0;border-radius:6px;overflow:hidden;background:var(--panel);box-shadow:0 0 0 1px var(--line);cursor:pointer}
 .scheme .cols .add{flex:none;width:24px;height:24px;border-radius:6px;box-shadow:0 0 0 1px var(--line);text-align:center;font-size:16px}.scheme .cols .add:hover{text-decoration:none}
-/* A new link starts at the dot on the right and may end anywhere on a card. */
-.scheme .react-flow__handle.source.connectionindicator{width:16px;height:16px;border:2px solid var(--panel);border-radius:50%;background:var(--hand);cursor:crosshair;transition:opacity .15s}
-.scheme .react-flow__node:hover .react-flow__handle.source.connectionindicator{opacity:1;pointer-events:all}
+/* A new link starts at the ring where links go out and may end anywhere on a card. */
+.scheme .react-flow__handle.source.connectionindicator{width:12px;height:12px;border:0;border-radius:50%;background:var(--panel);box-shadow:0 0 0 2.5px var(--hand);cursor:crosshair}.scheme .react-flow__handle.source.connectionindicator::after{content:"";position:absolute;inset:-6px;border-radius:50%}
+.scheme .react-flow__handle.source.connectionindicator:hover{background:var(--hand)}.scheme.far .react-flow__handle.source.connectionindicator{width:22px;height:22px;box-shadow:0 0 0 5px var(--hand)}
+.scheme .sel~.react-flow__handle.source.connectionindicator{opacity:1;pointer-events:all}
+@media(hover:hover){.scheme .react-flow__node:hover .react-flow__handle.source.connectionindicator{opacity:1;pointer-events:all}}
 .scheme.linking .react-flow__handle.source.connectionindicator{opacity:0;pointer-events:none}
 .scheme.drawing .react-flow__handle.target{inset:0;width:100%;height:100%;transform:none;border-radius:0;pointer-events:all}
 .scheme .cd.from,.scheme .gr.from{box-shadow:0 0 0 3px var(--hand);opacity:1}.scheme .cd.shut,.scheme .gr.shut{opacity:.22}.scheme .cd.open,.scheme .gr.open,.scheme .cd.broken,.scheme .gr.broken{opacity:1}
 .scheme .cd.open:hover,.scheme .gr.open:hover{box-shadow:0 0 0 2px var(--added);z-index:1}.scheme .cd.broken:hover,.scheme .gr.broken:hover{box-shadow:0 0 0 2px var(--violation);z-index:1}
-.scheme .drawn{fill:none;stroke:var(--hand);stroke-width:2}.scheme .drawn.bad{stroke:var(--violation)}
+.scheme .drawn{fill:none;stroke:var(--hand);stroke-width:2.5;stroke-dasharray:6 5}.scheme .drawn.bad{stroke:var(--violation)}
 @container(max-width:680px){.scheme #goto{bottom:16px}.scheme .lines,.scheme .mini{display:none}}
 @media(prefers-reduced-motion:reduce){.scheme .cd,.scheme .gr{transition:none}}
+/* Layers one under another: their names stand on the left, and rows of a frame leave a way for lines. */
+.scheme .cols.rows{inset:0 auto 0 0;width:var(--side);height:auto;border-bottom:0;border-right:1px solid var(--line)}
+.scheme .cols.rows>div{width:100%;height:auto;display:block}
+.scheme .cols.rows .name{position:absolute;inset:max(0px,min(4px + var(--under),100% - 28px)) 0 auto;overflow:visible;display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;padding:6px 8px 0 12px;font-weight:400;line-height:18px;white-space:normal}
+.scheme .cols.rows button:not(.add),.scheme .cols.rows .name>span{white-space:normal;overflow-wrap:anywhere;text-align:left}
+.scheme.in-rows .cam{left:calc(var(--side) + 12px)}.scheme.in-rows .lines{left:calc(var(--side) + 56px);width:max-content;max-width:calc(100% - var(--side) - 280px);flex-wrap:wrap}
+.scheme.in-rows #goto{left:var(--side)}#stage:has(.in-rows) #hint{top:12px;left:112px}
+.scheme.in-rows .gr{width:100%;padding-left:22px;grid-template-columns:22px minmax(0,180px) auto;justify-content:start}.scheme.in-rows .gr .ds{max-width:206px}
+.scheme.in-rows.far .gr{grid-template-columns:36px minmax(0,160px) auto;padding-left:20px}
+.scheme.in-rows .cd.rw{width:100%}.scheme.in-rows .cd.rw.end{border-radius:0 0 8px}
+.scheme.far .lbs.tails{display:block}
+/* In rows a low corner has cards, so the buttons lie in the strip that is kept free. */
+@container(min-width:681px){.scheme.in-rows .cam{grid-auto-flow:column}.scheme.in-rows .cam button+button{border-top:0;border-left:1px solid var(--line)}.scheme.in-rows .lines{left:calc(var(--side) + 122px);max-width:calc(100% - var(--side) - 346px)}}

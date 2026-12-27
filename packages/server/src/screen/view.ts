@@ -12,7 +12,7 @@ export const screenViewSchema = z
       .enum(['tree', 'floors', 'scheme', '2d', '3d'])
       .optional()
       .describe(
-        'tree: 3D tree; floors: the same blocks flat, in rows by layers; scheme: cards of modules from left to right by layers, with descriptions and with every element of the shared layer. 3d and 2d are old names of tree and floors',
+        'tree: 3D tree; floors: the same blocks flat, in rows by layers; scheme: cards of modules by layers, with descriptions and with every element of the shared layer. 3d and 2d are old names of tree and floors',
       ),
     mode: z.enum(['review', 'design']).optional().describe('Compare branches, or the draft'),
     links: z
@@ -23,6 +23,12 @@ export const screenViewSchema = z
       .enum(['changes', 'violations', 'dead-ends'])
       .optional()
       .describe('dead-ends: code that the application never reaches; only in review'),
+    direction: z
+      .enum(['right', 'left', 'down', 'up'])
+      .optional()
+      .describe(
+        'Where allowed links of the scheme go, from the layer app to shared: right is usual; down and up put layers in rows. Changes only the view "scheme"',
+      ),
     module: name
       .nullable()
       .optional()

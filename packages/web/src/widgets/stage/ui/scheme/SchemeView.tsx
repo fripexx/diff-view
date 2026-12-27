@@ -14,6 +14,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
 } from 'react';
 import {
@@ -30,11 +31,15 @@ import { classNames } from '@/shared/lib';
 import { linearTimeline } from '@/shared/scene';
 import {
   arrangeScheme,
+  isInRows,
   lookAtScheme,
+  pickPerRow,
   placeLabels,
   placeScheme,
   routeLink,
   type Box,
+  type Direction,
+  type SchemeColumn,
   type SchemeModel,
   type SchemePlaces,
   type SchemeState,
@@ -42,13 +47,16 @@ import {
 import { Icon } from '@/shared/ui';
 import { startAdding } from '../../model/startAdding';
 import { GoToButton } from '../GoToButton';
-import { nodeTypes, type SchemeNode } from './Items';
-import { Cuts, DrawnLine, edgeTypes, Labels, LinesKey, type LinkEdge } from './Links';
+import { DirectionContext, nodeTypes, type SchemeNode } from './Items';
+import { Cuts, DrawnLine, edgeTypes, Labels, LinesKey, Tails, type LinkEdge } from './Links';
 import { canLink, useLook } from './look';
 import './scheme.css';
 
 /** Height of the names of columns, which cover the top of the stage. */
 const HEAD = 36;
+/** Width of the names of layers that are rows. They cover the left side of the stage. */
+const SIDE = { usual: 112, narrow: 76 };
+const NARROW = 480;
 /** Below this only icons and names stay on the cards. */
 const FAR = 0.62;
 /** A scheme that would be smaller than this opens at one place instead. */
@@ -68,6 +76,22 @@ const ARROWS: Record<string, [x: number, y: number]> = {
   ArrowRight: [-60, 0],
   ArrowUp: [0, 60],
   ArrowDown: [0, -60],
+};
+/** What the names of layers cover. */
+const coverOf = (inRows: boolean, { width }: Size): { left: number; top: number } => {
+  if (!inRows) return { left: 0, top: HEAD };
+  return { left: width > 0 && width < NARROW ? SIDE.narrow : SIDE.usual, top: 0 };
+};
+/** The part of the stage where the scheme is fitted. */
+const roomOf = (stage: Size, cover: Cover) => ({
+  ...{ left: cover.left, top: cover.top + 7, width: stage.width - cover.left },
+  height: stage.height - cover.top - 7 - (stage.width > 680 ? 48 : 12),
+});
+const WAY_NAMES = {
+  right: 'зліва направо',
+  left: 'справа наліво',
+  down: 'згори вниз',
+  up: 'знизу вгору',
 };
 const isCalm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -122,39 +146,68 @@ function toNodes({ boxes, columns }: SchemePlaces, canLink: boolean): SchemeNode
   );
 }
 
-/** Names of the columns stay at the top while the scheme moves. */
-function Heads({ places }: { places: SchemePlaces }) {
-  const { x, zoom } = useViewport();
+function LayerName({ column }: { column: SchemeColumn }) {
   return (
-    <div className="cols">
-      {places.columns.map(({ column, x: left, width }) => (
-        <div
-          key={column.id}
-          style={{ transform: `translateX(${x + left * zoom}px)`, maxWidth: (width + 50) * zoom }}
+    <>
+      {column.canSelect ? (
+        <button
+          title={`Показати лише шар ${column.label}`}
+          onClick={() => explore.goTo({ kind: 'layer', id: column.id })}
         >
-          {column.canSelect ? (
-            <button
-              title={`Показати лише шар ${column.label}`}
-              onClick={() => explore.goTo({ kind: 'layer', id: column.id })}
-            >
-              {column.label}
-            </button>
-          ) : (
-            <span>{column.label}</span>
-          )}
-          {column.count > 1 && <small>{column.count}</small>}
-          {column.canAdd && (
-            <button
-              className="add"
-              title={`Додати блок у шар ${column.label}`}
-              aria-label={`Додати блок у шар ${column.label}`}
-              onClick={() => startAdding(column.id)}
-            >
-              +
-            </button>
-          )}
-        </div>
-      ))}
+          {column.label}
+        </button>
+      ) : (
+        <span>{column.label}</span>
+      )}
+      {column.count > 1 && <small>{column.count}</small>}
+      {column.canAdd && (
+        <button
+          className="add"
+          title={`Додати блок у шар ${column.label}`}
+          aria-label={`Додати блок у шар ${column.label}`}
+          onClick={() => startAdding(column.id)}
+        >
+          +
+        </button>
+      )}
+    </>
+  );
+}
+
+/** Names of the layers stay at the edge while the scheme moves: at the top, or on the left. */
+function Heads({ places, inRows }: { places: SchemePlaces; inRows: boolean }) {
+  const { x, y, zoom } = useViewport();
+  if (!inRows) {
+    return (
+      <div className="cols">
+        {places.columns.map(({ column, x: left, width }) => (
+          <div
+            key={column.id}
+            style={{ transform: `translateX(${x + left * zoom}px)`, maxWidth: (width + 50) * zoom }}
+          >
+            <LayerName column={column} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="cols rows">
+      {places.columns.map(({ column, y: row, height }) => {
+        const top = y + row * zoom;
+        // The name is seen as long as a part of its layer is.
+        const style = {
+          ...{ height: height * zoom, transform: `translateY(${top}px)` },
+          '--under': `${-top}px`,
+        } as CSSProperties;
+        return (
+          <div key={column.id} style={style}>
+            <span className="name">
+              <LayerName column={column} />
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -168,14 +221,15 @@ interface Size {
   width: number;
   height: number;
 }
+type Cover = ReturnType<typeof coverOf>;
 
 /** Shown only while a part of the scheme is out of sight. */
-function SmallMap({ places, stage }: { places: SchemePlaces; stage: Size }) {
+function SmallMap({ places, stage, cover }: { places: SchemePlaces; stage: Size; cover: Cover }) {
   const { x, y, zoom } = useViewport();
   const lens = useExplore((state) => state.lens);
   const isWhole =
-    x >= 0 &&
-    y >= HEAD &&
+    x >= cover.left &&
+    y >= cover.top &&
     x + places.width * zoom <= stage.width &&
     y + places.height * zoom <= stage.height;
   if (isWhole) return null;
@@ -221,6 +275,7 @@ function useSchemeLook(
   model: SchemeModel,
   places: SchemePlaces,
   timeline: SchemeState['timeline'],
+  direction: Direction,
 ) {
   const hovered = useRef<string | null>(null);
   const routes = useMemo(
@@ -229,18 +284,19 @@ function useSchemeLook(
         model.links.flatMap((link) => {
           const from = places.boxes.get(link.from);
           const to = places.boxes.get(link.to);
-          return from && to ? [[link.id, routeLink(from, to)] as const] : [];
+          return from && to ? [[link.id, routeLink(from, to, direction)] as const] : [];
         }),
       ),
-    [model, places],
+    [model, places, direction],
   );
   const update = useCallback(() => {
     const state = toState(useExplore.getState(), model, project, {
       ...{ hovered: hovered.current, timeline },
     });
     const look = lookAtScheme(model, state);
-    useLook.setState({ ...look, labels: placeLabels(model.links, look, routes, state) });
-  }, [model, project, routes, timeline]);
+    const labels = placeLabels(model.links, look, routes, state, isInRows(direction));
+    useLook.setState({ ...look, labels, boxes: places.boxes });
+  }, [model, project, places, routes, timeline, direction]);
   useLayoutEffect(update, [update]);
   useEffect(() => useExplore.subscribe(update), [update]);
   const hover = useCallback(
@@ -273,19 +329,16 @@ function useLinking(project: Project): string | null {
 }
 
 /** Moves the picture under a stage of the given size. */
-function useCamera(places: SchemePlaces, stage: Size, project: Project) {
+function useCamera(places: SchemePlaces, stage: Size, project: Project, cover: Cover) {
   const flow = useReactFlow();
   /** The person has moved the picture, so another size of the stage does not reset it. */
   const isMoved = useRef(false);
   /** Zoom at which the whole scheme is in sight. */
   const whole = useRef(1);
-  const room = {
-    ...{ top: HEAD + 7, width: stage.width },
-    height: stage.height - HEAD - 7 - (stage.width > 680 ? 48 : 12),
-  };
+  const room = roomOf(stage, cover);
 
   const centreOn = (box: Box, zoom: number, duration = 0): void => {
-    const x = room.width / 2 - (box.x + box.width / 2) * zoom;
+    const x = room.left + room.width / 2 - (box.x + box.width / 2) * zoom;
     const y = room.top + room.height / 2 - (box.y + box.height / 2) * zoom;
     void flow.setViewport({ x, y, zoom }, { duration: isCalm() ? 0 : duration });
   };
@@ -293,7 +346,7 @@ function useCamera(places: SchemePlaces, stage: Size, project: Project) {
   const fit = (isAll: boolean): void => {
     isMoved.current = false;
     const zoom = Math.min(
-      ...[1, (stage.width - 40) / places.width, (room.height - 7) / places.height],
+      ...[1, (room.width - 40) / places.width, (room.height - 7) / places.height],
     );
     whole.current = zoom;
     const all = { x: 0, y: 0, width: places.width, height: places.height };
@@ -312,15 +365,14 @@ function useCamera(places: SchemePlaces, stage: Size, project: Project) {
     ];
     const column = places.columns.find((item) => ids.includes(item.column.id));
     const start = ids.map((id) => places.boxes.get(id ?? '')).find(Boolean);
-    const middle = { ...all, x: column?.x ?? all.x, width: column?.width ?? all.width };
-    centreOn(start ?? middle, CLOSE_ENOUGH);
+    centreOn(start ?? column ?? all, CLOSE_ENOUGH);
   };
 
   /** Cards move apart around the one that is nearest to the middle of the screen. */
   const keepPlace = (before: SchemePlaces): void => {
     const { x, y, zoom } = flow.getViewport();
     const centre = {
-      x: (room.width / 2 - x) / zoom,
+      x: (room.left + room.width / 2 - x) / zoom,
       y: (room.top + room.height / 2 - y) / zoom,
     };
     let nearest: { from: Box; to: Box; distance: number } | null = null;
@@ -349,8 +401,8 @@ function useCamera(places: SchemePlaces, stage: Size, project: Project) {
     const { x, y, zoom } = flow.getViewport();
     const [left, top] = [x + box.x * zoom, y + box.y * zoom];
     const isSeen =
-      left >= 8 &&
-      top >= HEAD + 4 &&
+      left >= cover.left + 8 &&
+      top >= cover.top + 4 &&
       left + box.width * zoom <= stage.width - 8 &&
       top + box.height * zoom <= stage.height - 8;
     if (isSeen) return;
@@ -362,7 +414,10 @@ function useCamera(places: SchemePlaces, stage: Size, project: Project) {
 }
 
 function Scheme({ project }: { project: Project }) {
-  const { cards, columns, descriptions } = useExplore((state) => state.scheme);
+  const { cards, columns, descriptions, direction } = useExplore((state) => state.scheme);
+  const inRows = isInRows(direction);
+  const [stage, size] = useSize();
+  const cover = coverOf(inRows, size);
   const fitRequest = useExplore((state) => state.fitRequest);
   const selected = useExplore((state) => state.selected);
   const entering = useExplore((state) => state.entering);
@@ -389,15 +444,24 @@ function Scheme({ project }: { project: Project }) {
         : commitTimeline(project, level, steps),
     [project, level, steps, isDesign],
   );
+  const room = roomOf(size, cover);
+  const perRow = useMemo(
+    () => (inRows ? pickPerRow(model, { width: room.width - 40, height: room.height - 7 }) : null),
+    [model, inRows, room.width, room.height],
+  );
   const arranged = useMemo(
-    () => arrangeScheme(model, { isCalm: isDesign, ...(inside && { maxLanes: INSIDE_LANES }) }),
-    [model, isDesign, inside],
+    () =>
+      arrangeScheme(model, {
+        ...{ isCalm: isDesign, perRow },
+        ...(inside && { maxLanes: INSIDE_LANES }),
+      }),
+    [model, isDesign, inside, perRow],
   );
   const places = useMemo(
-    () => placeScheme(arranged, { cards, columns, descriptions }),
-    [arranged, cards, columns, descriptions],
+    () => placeScheme(arranged, { cards, columns, descriptions, direction }),
+    [arranged, cards, columns, descriptions, direction],
   );
-  const { routes, hover } = useSchemeLook(project, model, places, timeline);
+  const { routes, hover } = useSchemeLook(project, model, places, timeline, direction);
   const linking = useLinking(project);
   /** The link is drawn with the pointer held down. */
   const [isDrawing, setDrawing] = useState(false);
@@ -412,12 +476,11 @@ function Scheme({ project }: { project: Project }) {
     [model, routes],
   );
 
-  const [stage, size] = useSize();
-  const camera = useCamera(places, size, project);
+  const camera = useCamera(places, size, project, cover);
   const { zoom } = useViewport();
 
   /** What has been fitted: something else gets a new view, a new distance does not. */
-  const scope = `${inside} ${isDesign} ${project.data.base} ${project.data.head} ${descriptions} ${fitRequest}`;
+  const scope = `${inside} ${isDesign} ${project.data.base} ${project.data.head} ${descriptions} ${direction} ${fitRequest}`;
   const shown = useRef<{ scope: string; places: SchemePlaces; size: Size } | null>(null);
   useLayoutEffect(() => {
     if (size.width === 0 || size.height === 0) return;
@@ -470,9 +533,10 @@ function Scheme({ project }: { project: Project }) {
     const isSame = JSON.stringify(next) === JSON.stringify(offer);
     if (!isSame) useExplore.setState({ offer: next });
   };
+  const centre = { x: (size.width + cover.left) / 2, y: (size.height + cover.top) / 2 };
   const nearest = (): string | null => {
     const { x, y, zoom: now } = camera.flow.getViewport();
-    const [cx, cy] = [(size.width / 2 - x) / now, ((size.height + HEAD) / 2 - y) / now];
+    const [cx, cy] = [(centre.x - x) / now, (centre.y - y) / now];
     const isUnder = ({ x: left, y: top, width, height }: Box): boolean =>
       cx >= left && cx <= left + width && cy >= top && cy <= top + height;
     // Rows come after their frame, and they say more.
@@ -483,9 +547,12 @@ function Scheme({ project }: { project: Project }) {
     camera.isMoved.current = true;
     const { x, y, zoom: now } = camera.flow.getViewport();
     const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, now * factor));
-    const [cx, cy] = [size.width / 2, (size.height + HEAD) / 2];
     const share = next / now;
-    void camera.flow.setViewport({ x: cx - (cx - x) * share, y: cy - (cy - y) * share, zoom: next });
+    void camera.flow.setViewport({
+      x: centre.x - (centre.x - x) * share,
+      y: centre.y - (centre.y - y) * share,
+      zoom: next,
+    });
     if (factor > 1) aim.current = nearest() ?? aim.current;
     suggest(next);
   };
@@ -506,71 +573,75 @@ function Scheme({ project }: { project: Project }) {
     <div
       ref={stage}
       className={classNames(
-        ...['scheme', zoom < FAR && 'far', !descriptions && 'nods'],
+        ...['scheme', inRows && 'in-rows', zoom < FAR && 'far', !descriptions && 'nods'],
         ...[linking !== null && 'linking', isDrawing && 'drawing'],
       )}
       role="group"
       tabIndex={0}
-      aria-label="Схема архітектури зліва направо. Стрілки пересувають, плюс і мінус міняють масштаб. Усі модулі є також у панелі"
+      aria-label={`Схема архітектури ${WAY_NAMES[direction]}. Стрілки пересувають, плюс і мінус міняють масштаб. Усі модулі є також у панелі`}
+      style={{ '--side': `${cover.left}px` } as CSSProperties}
       onKeyDown={onKeyDown}
     >
       <Dots />
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        minZoom={MIN_ZOOM}
-        maxZoom={MAX_ZOOM}
-        nodesDraggable={false}
-        nodesConnectable={isDesign}
-        connectOnClick={false}
-        connectionLineComponent={DrawnLine}
-        isValidConnection={({ target }) => canLink(target)}
-        onConnectStart={(_, { nodeId }) => {
-          if (nodeId === null) return;
-          setDrawing(true);
-          editDraft.startLinking(nodeId);
-        }}
-        onConnect={({ target }) => void editDraft.finishLinking(target)}
-        onConnectEnd={() => {
-          setDrawing(false);
-          editDraft.stopLinking();
-        }}
-        nodesFocusable={false}
-        edgesFocusable={false}
-        elementsSelectable={false}
-        zoomOnDoubleClick={false}
-        disableKeyboardA11y
-        deleteKeyCode={null}
-        proOptions={{ hideAttribution: true }}
-        onMoveStart={(event) => {
-          if (event) camera.isMoved.current = true;
-        }}
-        onMove={(event, viewport) => {
-          if (event && 'deltaY' in event) suggest(viewport.zoom);
-        }}
-        onNodeDoubleClick={open}
-        onNodeClick={pick}
-        onNodeMouseEnter={(_, { id }) => {
-          hover(id);
-          aim.current = id;
-          if (linking !== null) editDraft.aimAt(id);
-        }}
-        onNodeMouseLeave={() => {
-          hover(null);
-          aim.current = null;
-          if (linking !== null) editDraft.aimAt(null);
-        }}
-        onPaneClick={() => {
-          if (linking === null) explore.select(null);
-        }}
-      >
-        <Labels />
-        <Cuts boxes={places.boxes} />
-        <SmallMap places={places} stage={size} />
-      </ReactFlow>
-      <Heads places={places} />
+      <DirectionContext value={direction}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          minZoom={MIN_ZOOM}
+          maxZoom={MAX_ZOOM}
+          nodesDraggable={false}
+          nodesConnectable={isDesign}
+          connectOnClick={false}
+          connectionLineComponent={DrawnLine}
+          isValidConnection={({ target }) => canLink(target)}
+          onConnectStart={(_, { nodeId }) => {
+            if (nodeId === null) return;
+            setDrawing(true);
+            editDraft.startLinking(nodeId);
+          }}
+          onConnect={({ target }) => void editDraft.finishLinking(target)}
+          onConnectEnd={() => {
+            setDrawing(false);
+            editDraft.stopLinking();
+          }}
+          nodesFocusable={false}
+          edgesFocusable={false}
+          elementsSelectable={false}
+          zoomOnDoubleClick={false}
+          disableKeyboardA11y
+          deleteKeyCode={null}
+          proOptions={{ hideAttribution: true }}
+          onMoveStart={(event) => {
+            if (event) camera.isMoved.current = true;
+          }}
+          onMove={(event, viewport) => {
+            if (event && 'deltaY' in event) suggest(viewport.zoom);
+          }}
+          onNodeDoubleClick={open}
+          onNodeClick={pick}
+          onNodeMouseEnter={(_, { id }) => {
+            hover(id);
+            aim.current = id;
+            if (linking !== null) editDraft.aimAt(id);
+          }}
+          onNodeMouseLeave={() => {
+            hover(null);
+            aim.current = null;
+            if (linking !== null) editDraft.aimAt(null);
+          }}
+          onPaneClick={() => {
+            if (linking === null) explore.select(null);
+          }}
+        >
+          <Tails edges={edges} />
+          <Labels />
+          <Cuts boxes={places.boxes} />
+          <SmallMap places={places} stage={size} cover={cover} />
+        </ReactFlow>
+      </DirectionContext>
+      <Heads places={places} inRows={inRows} />
       <LinesKey />
       <GoToButton
         project={project}
@@ -594,7 +665,7 @@ function Scheme({ project }: { project: Project }) {
   );
 }
 
-/** Cards from left to right. This file and its library are loaded when somebody opens the scheme. */
+/** Cards in layers. This file and its library are loaded when somebody opens the scheme. */
 export default function SchemeView({ project }: { project: Project | null }) {
   return (
     <ReactFlowProvider>{project !== null && <Scheme project={project} />}</ReactFlowProvider>

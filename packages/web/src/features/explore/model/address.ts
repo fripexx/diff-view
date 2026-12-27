@@ -1,4 +1,5 @@
 import type { SceneState } from '@/shared/scene';
+import { DIRECTIONS, type Direction } from '@/shared/scheme';
 
 /** Three ways to look at the same project. */
 export type View = 'tree' | 'floors' | 'scheme';
@@ -16,6 +17,8 @@ export interface Look {
   view: View;
   allLinks: boolean;
   lens: SceneState['lens'];
+  /** Where links of the scheme go; null when the address does not say it. */
+  direction: Direction | null;
 }
 
 export const LENS_OF = { changes: 'diff', violations: 'rules', 'dead-ends': 'dead' } as const;
@@ -30,11 +33,12 @@ export function readLook(search: string): Look {
     view: parseView(params.get('view')),
     allLinks: params.get('links') === 'all',
     lens: lens === undefined || isHidden ? 'diff' : lens,
+    direction: DIRECTIONS.find((name) => name === params.get('direction')) ?? null,
   };
 }
 
 /** Usual values are left out. Everything else in the address stays. */
-export function writeLook(search: string, { view, allLinks, lens }: Look): string {
+export function writeLook(search: string, { view, allLinks, lens, direction }: Look): string {
   const params = new URLSearchParams(search);
   const put = (key: string, value: string | null): void => {
     if (value === null) params.delete(key);
@@ -43,6 +47,7 @@ export function writeLook(search: string, { view, allLinks, lens }: Look): strin
   put('view', view === 'tree' ? null : view);
   put('links', allLinks ? 'all' : null);
   put('highlight', NAMES[lens]);
+  put('direction', direction === 'right' ? null : direction);
   const text = params.toString();
   return text && `?${text}`;
 }

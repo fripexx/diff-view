@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { linearTimeline } from '@/shared/scene';
 import {
   arrangeScheme,
+  DIRECTIONS,
   lookAtScheme,
+  pickPerRow,
   placeLabels,
   placeScheme,
+  routeCut,
   routeLink,
   type Box,
+  type Direction,
   type SchemeItem,
   type SchemeLink,
   type SchemeModel,
@@ -124,6 +128,112 @@ describe('layout of the scheme', () => {
     expect(routeLink(box(0, 0), box(400, 200)).tip).toBe('M400 250l-9 -5v10z');
     expect(routeLink(box(400, 200), box(0, 0)).tip).toBe('M240 50l9 -5v10z');
     expect(routeLink(box(0, 0), box(0, 300)).tip).toBe('M240 350l9 -5v10z');
+  });
+});
+
+describe('directions of the scheme', () => {
+  const room = { width: 1000, height: 700 };
+  const perRow = pickPerRow(model, room);
+  const lay = (direction: Direction, change = {}) => {
+    const inRows = direction === 'down' || direction === 'up';
+    return placeScheme(arrangeScheme(model, { perRow: inRows ? perRow : null }), {
+      ...{ ...normal, direction },
+      ...change,
+    });
+  };
+  /** How far a box is along the way of allowed links. */
+  const along = ({ x, y, width, height }: Box, direction: Direction): [from: number, to: number] =>
+    ({
+      right: [x, x + width] as [number, number],
+      left: [-x - width, -x] as [number, number],
+      down: [y, y + height] as [number, number],
+      up: [-y - height, -y] as [number, number],
+    })[direction];
+  const items = model.columns.flatMap((own) => own.items);
+  const ends = [0.9, 1, 3].flatMap((columns) =>
+    [1, 3].flatMap((cards) => [true, false].map((descriptions) => ({ cards, columns, descriptions }))),
+  );
+
+  it.each(DIRECTIONS)('%s: the same cards, no overlaps, layers in order', (direction) => {
+    for (const size of ends) {
+      const { boxes, columns, width, height } = lay(direction, size);
+      expect([...boxes.keys()].sort()).toEqual([...everyId].sort());
+      for (const [index, a] of items.entries()) {
+        for (const b of items.slice(index + 1)) {
+          expect(overlap(boxes.get(a.id)!, boxes.get(b.id)!), `${a.id} ${b.id}`).toBe(false);
+        }
+        const frame = boxes.get(a.id)!;
+        const rows = (a.rows ?? []).map(({ id }) => boxes.get(id)!);
+        for (const [at, row] of rows.entries()) {
+          expect(row.x).toBeGreaterThanOrEqual(frame.x);
+          expect(row.x + row.width).toBeLessThanOrEqual(frame.x + frame.width);
+          expect(row.y + row.height).toBeLessThanOrEqual(frame.y + frame.height + 0.01);
+          for (const other of rows.slice(at + 1)) expect(overlap(row, other)).toBe(false);
+        }
+      }
+      for (const { x, y, width: own, height: tall } of boxes.values()) {
+        expect(Math.min(x, y)).toBeGreaterThanOrEqual(-0.01);
+        expect(x + own).toBeLessThanOrEqual(width + 0.01);
+        expect(y + tall).toBeLessThanOrEqual(height + 0.01);
+      }
+      const layers = columns.map((area) => along(area, direction));
+      for (const [index, [from]] of layers.slice(1).entries()) {
+        expect(from).toBeGreaterThan(layers[index]![1]);
+      }
+    }
+  });
+
+  it.each(DIRECTIONS)('%s: every link has a line, and allowed ones go that way', (direction) => {
+    const { boxes } = lay(direction);
+    const routes = model.links.map(({ from, to }) =>
+      routeLink(boxes.get(from)!, boxes.get(to)!, direction),
+    );
+    for (const { line } of routes) expect(line).toMatch(/^M[^Na-z]+$/);
+    const [x1, y1, , , , , x2, y2] = routes[0]!.line.match(/-?[\d.]+/g)!.map(Number);
+    const ways = { right: x2! - x1!, left: x1! - x2!, down: y2! - y1!, up: y1! - y2! };
+    expect(ways[direction]).toBeGreaterThan(0);
+    const [from, to] = [boxes.get('p0')!, boxes.get('f39')!].map((box) => along(box, direction));
+    // A line leaves the edge and stops at the nearer edge of the other card.
+    expect(ways[direction]).toBeCloseTo(to![0] - from![1] - 7, 3);
+  });
+
+  it('mirrors the usual scheme when it goes to the left', () => {
+    const [right, left] = [lay('right'), lay('left')];
+    for (const [id, box] of right.boxes) {
+      const other = left.boxes.get(id)!;
+      expect(other.x).toBeCloseTo(right.width - box.x - box.width, 6);
+      expect(other.y).toBe(box.y);
+    }
+  });
+
+  it('gives all layers one length of a row and takes the shape of the window into account', () => {
+    const longest = (count: number): number =>
+      Math.max(...arrangeScheme(model, { perRow: count }).flatMap(({ lanes }) => lanes.map((lane) => lane.length)));
+    expect(longest(6)).toBe(6);
+    expect(pickPerRow(model, { width: 1600, height: 600 })).toBeGreaterThan(
+      pickPerRow(model, { width: 400, height: 900 }),
+    );
+  });
+
+  it('puts up to six elements in a column of a frame and leads lines beside names', () => {
+    const { boxes } = lay('down');
+    const [ui, lib] = [boxes.get('ui')!, boxes.get('lib')!];
+    expect([ui.width, lib.width]).toEqual([5 * 240, 240]);
+    expect(ui.height).toBe(80 + 6 * 36);
+    const [fifth, seventh] = [boxes.get('ui/e5')!, boxes.get('ui/e6')!];
+    expect([fifth.x - ui.x, seventh.x - ui.x]).toEqual([16, 256]);
+    const { inside, tip } = routeLink(boxes.get('p0')!, seventh, 'down');
+    expect(tip).toBe('');
+    expect(inside!.line.startsWith(`M${seventh.x - 8} ${ui.y}L`)).toBe(true);
+    expect(routeCut(seventh, 'down').bar).toContain(`M${seventh.x - 12} `);
+  });
+
+  it('breaks a line before the card, from the side where links come', () => {
+    const box = { x: 100, y: 100, width: 240, height: 116 };
+    expect(routeCut(box, 'right').line).toBe('M100 158h-34');
+    expect(routeCut(box, 'left').line).toBe('M340 158h34');
+    expect(routeCut(box, 'down').line).toBe('M220 100v-34');
+    expect(routeCut(box, 'up').line).toBe('M220 216v34');
   });
 });
 
